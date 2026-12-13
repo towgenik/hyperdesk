@@ -76,7 +76,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "cyclelayout" -> cycleLayout(a.getOrNull(1) == "back")
             "float" -> toggleFloating()
             "tiling" -> setTiling(a.getOrNull(1) != "0")
+            "open" -> a.getOrNull(1)?.let(::launch)
+            "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
+            "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
+            "state" -> android.util.Log.i(
+                "HyperDesk",
+                "ws=$workspace/$wsCount tiling=$tilingEnabled order=${wsOrder.mapValues { it.value }} " +
+                    "wsOf=$wsOf min=${minimized.keys} wsParked=$wsParked float=$floating focus=${focusedTask()?.id} " +
+                    "tasks=${tasks.map { it.id to it.pkg }} top=$topId",
+            )
         }
     }
 
@@ -172,9 +181,15 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     /** Windows the user took out of the layout (Super+T). */
     private val floating = HashSet<Int>()
     private val savedFloat = HashMap<Int, Rect>()
+    /** Windows hidden because they belong to another workspace, with the rectangle to restore. */
+    private val wsParked = HashSet<Int>()
+    private val savedWs = HashMap<Int, Rect>()
+    /** Master split per workspace, persisted so a layout survives a restart. */
+    private val wsRatio = HashMap<Int, Float>()
+    /** When a window was last restored from another workspace, to ignore its stale off-screen bounds. */
+    private val unparkedAt = HashMap<Int, Long>()
     private var layoutPending = false
     private var knownWs: Set<Int> = emptySet()
-    private var wsSettled = false
 
     fun workspaceOf(t: Task): Int = wsOf[t.id] ?: 1
 
@@ -187,15 +202,24 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (fullscreenId != -1) exitFullscreen()
         focusedTask()?.let { wsFocus[workspace] = it.id }
         hideMenu(); hideQuick(); dismissPopup(); hideTip()
-        for (t in tasks) if (workspaceOf(t) == workspace) park(t)
+        for (t in tasks) if (workspaceOf(t) == workspace) parkWs(t)
         workspace = target
         Prefs.activeWorkspace = target
-        for (t in tasks) if (workspaceOf(t) == target) unpark(t)
+        for (t in tasks) if (workspaceOf(t) == target) unparkWs(t)
         layoutNow()
         val wanted = wsFocus[target]?.let { id -> tasks.firstOrNull { it.id == id } }
-            ?: tasks.firstOrNull { workspaceOf(it) == target }
+            ?: tasks.firstOrNull { workspaceOf(it) == target && it.id !in minimized }
         if (wanted != null) ShellClient.request("focus", wanted.id)
         svc.scheduleRefresh(80)
+    }
+
+    /** Keep windows on their workspace: hide the others, show this workspace's (unless the user minimized them). */
+    private fun settleWorkspaces() {
+        for (t in tasks) {
+            val here = workspaceOf(t) == workspace
+            if (!here && t.id !in wsParked && t.id !in minimized) parkWs(t)
+            else if (here && t.id in wsParked) unparkWs(t)
+        }
     }
 
     fun moveToWorkspace(n: Int, follow: Boolean) {
@@ -207,7 +231,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         wsOf[t.id] = target
         wsOrder.getOrPut(target) { ArrayList() }.add(t.id)
         Prefs.setWorkspace(t.pkg, target)
-        park(t)
+        parkWs(t)
         if (follow) switchWorkspace(target) else { layoutNow(); svc.scheduleRefresh(60) }
     }
 
@@ -216,6 +240,15 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         Prefs.setWsLayout(workspace, next.ordinal)
         layoutNow()
         toast("Layout: ${next.label}")
+    }
+
+    /** Super+-/= in a tiled workspace moves the master split instead of resizing one window. */
+    fun adjustRatio(delta: Int) {
+        val cur = wsRatio[workspace] ?: Prefs.wsRatio(workspace)
+        val next = (cur + delta / 1000f).coerceIn(0.25f, 0.75f)
+        wsRatio[workspace] = next
+        Prefs.setWsRatio(workspace, next)
+        layoutNow()
     }
 
     fun toggleFloating(t: Task? = null) {
@@ -279,6 +312,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         wsOf.keys.retainAll(ids)
         floating.retainAll(ids)
         savedFloat.keys.retainAll(ids)
+        wsParked.retainAll(ids)
+        savedWs.keys.retainAll(ids)
+        unparkedAt.keys.retainAll(ids)
         for (t in tasks) {
             if (t.id in wsOf) continue
             val remembered = Prefs.workspaceOf(t.pkg).takeIf { it in 1..wsCount }
@@ -286,49 +322,75 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             wsOf[t.id] = ws
             wsOrder.getOrPut(ws) { ArrayList() }.add(t.id)
         }
+        // Parked windows found after a restart belong to their workspace, not to "minimized by the user".
+        for (t in tasks) {
+            if (workspaceOf(t) != workspace && t.id in minimized && t.id !in wsParked) {
+                savedWs[t.id] = minimized.remove(t.id) ?: Rect(t.bounds)
+                wsParked.add(t.id)
+            }
+        }
         val added = ids - knownWs
         val removed = knownWs - ids
         knownWs = ids
         if (added.isNotEmpty() || removed.isNotEmpty()) requestLayout()
     }
 
-    /** Coalesce layout requests: one pass after a burst of window changes. */
+    /** Coalesce layout requests: one pass after a burst of window changes, and one late pass that
+     *  re-asserts the layout after a freshly adopted window's window-mode change has landed. */
     private fun requestLayout() {
         if (!tilingEnabled || layoutPending) return
         layoutPending = true
         ui.postDelayed({ layoutPending = false; layoutNow() }, 80)
+        ui.postDelayed({ layoutNow() }, 600)
     }
 
     private fun layoutNow() {
         if (!tilingEnabled) return
-        val kind = LayoutKind.of(Prefs.wsLayout(workspace))
-        if (kind == LayoutKind.Floating) return
-        val ids = wsOrder[workspace] ?: return
-        val list = ids.mapNotNull { id -> tasks.firstOrNull { it.id == id } }
-            .filter { it.id !in minimized && it.id !in floating && it.visible && it.id != fullscreenId }
-        if (list.isEmpty()) return
-        val frames = LayoutEngine.layout(
-            kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
-            list.size, ratio = 0.5f, masterCount = 1, gap = dp(6),
-        )
-        list.forEachIndexed { i, t ->
-            val f = frames.getOrNull(i) ?: return@forEachIndexed
-            // The tile includes the title bar that Decor draws above the app's own rectangle.
-            val body = Rect(f.left, f.top + decor.barH, f.right, f.bottom)
+        val frames = layoutFrames()
+        if (frames.isEmpty()) return
+        for ((t, body) in frames) {
             if (t.bounds != body) ShellClient.request("resize", t.id, *rectArgs(body))
         }
         svc.scheduleRefresh(120)
     }
 
-    private fun park(t: Task) {
-        if (t.id in minimized) return
-        minimized[t.id] = Rect(t.bounds)
+    /** The windows of the active workspace with the rectangle each should occupy (title bar included). */
+    private fun layoutFrames(): List<Pair<Task, Rect>> {
+        val kind = LayoutKind.of(Prefs.wsLayout(workspace))
+        if (kind == LayoutKind.Floating) return emptyList()
+        val ids = wsOrder[workspace] ?: return emptyList()
+        val list = ids.mapNotNull { id -> tasks.firstOrNull { it.id == id } }
+            .filter { it.id !in minimized && it.id !in floating && it.visible && it.id != fullscreenId }
+        if (list.isEmpty()) return emptyList()
+        val frames = LayoutEngine.layout(
+            kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
+            list.size, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1, gap = dp(6),
+        )
+        return list.mapIndexedNotNull { i, t ->
+            frames.getOrNull(i)?.let { f ->
+                // The tile includes the title bar that Decor draws above the app's own rectangle.
+                t to Rect(f.left, f.top + decor.barH, f.right, f.bottom)
+            }
+        }
+    }
+
+    /** Where a window belongs in the tiling, if it is part of it. */
+    private fun tileFor(t: Task): Rect? = layoutFrames().firstOrNull { it.first.id == t.id }?.second
+
+    private fun parkWs(t: Task) {
+        if (t.id in wsParked) return
+        wsParked.add(t.id)
+        savedWs[t.id] = Rect(t.bounds)
         val y = screen.height() + dp(200)
         ShellClient.request("resize", t.id, t.bounds.left, y, t.bounds.right, y + t.bounds.height())
     }
 
-    private fun unpark(t: Task) {
-        val r = minimized.remove(t.id) ?: return
+    private fun unparkWs(t: Task) {
+        val r = savedWs.remove(t.id) ?: return
+        wsParked.remove(t.id)
+        // The resize is asynchronous: don't mistake the window for "parked" again before it lands.
+        unparkedAt[t.id] = android.os.SystemClock.uptimeMillis()
+        if (t.id in minimized) return
         ShellClient.request("resize", t.id, *rectArgs(if (t.id in floating) fit(r) else r))
     }
     /** Minimized windows are parked below the screen edge; this remembers where they came from. */
@@ -650,7 +712,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.WALLPAPER -> cycleWallpaper()
             Keymap.SCALE_UP -> stepScale(1)
             Keymap.SCALE_DOWN -> stepScale(-1)
-            Keymap.RESIZE -> resizeFocused(b.dx, b.dy)
+            Keymap.RESIZE -> {
+                val tiled = tilingEnabled && t != null && t.id !in floating && LayoutKind.of(Prefs.wsLayout(workspace)) == LayoutKind.MasterStack
+                if (tiled) adjustRatio(if (b.dx != 0) b.dx else b.dy) else resizeFocused(b.dx, b.dy)
+            }
             Keymap.SCREENSHOT -> screenshot()
             Keymap.VOICE -> try {
                 svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -822,6 +887,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         items += MenuItem(if (isMaximized(t.bounds)) "Restore size" else "Maximize") { toggleMaximize(t) }
         items += MenuItem("Full screen") { toggleFullscreen(t) }
         items += MenuItem("Minimize") { minimize(t) }
+        if (tilingEnabled) {
+            items += MenuItem(if (t.id in floating) "Tile window" else "Float window") { toggleFloating(t) }
+            items += MenuItem("Move to next workspace") {
+                moveToWorkspace(if (workspaceOf(t) >= wsCount) 1 else workspaceOf(t) + 1, follow = false)
+            }
+        }
         for ((name, r) in layouts()) items += MenuItem(name) { rememberNormal(t, t.bounds); place(t, r) }
         items += MenuItem("New window") { newWindow(t.pkg) }
         items += MenuItem("Move to phone screen") { moveToPhone(t) }
@@ -868,13 +939,18 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 tasks = emptyList()
                 fallbackPkgs = accessibilityPackages()
             } else {
-                val mine = list.filter { it.pkg.isNotEmpty() && it.pkg != "com.miui.home" }
+                val mine = list.filter { it.pkg.isNotEmpty() && !isHome(it.pkg) }
                 val ids = mine.map { it.id }.toSet()
                 order.retainAll(ids)
                 mine.forEach { if (it.id !in order) order.add(it.id) }
                 minimized.keys.retainAll(ids)
                 // Parked windows are recognised by position, so the state survives a service restart.
-                mine.forEach { if (it.bounds.top >= screen.height() && it.id !in minimized) minimized[it.id] = Prefs.bounds(it.pkg) ?: defaultBounds() }
+                mine.forEach {
+                    val settling = android.os.SystemClock.uptimeMillis() - (unparkedAt[it.id] ?: 0) < 2500
+                    if (it.bounds.top >= screen.height() && it.id !in minimized && it.id !in wsParked && !settling) {
+                        minimized[it.id] = Prefs.bounds(it.pkg) ?: defaultBounds()
+                    }
+                }
                 normalized.retainAll(ids)
                 firstSeen.keys.retainAll(ids)
                 kicks.keys.retainAll(ids)
@@ -893,15 +969,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                     if (fullscreenId !in ids || (settled && topId != fullscreenId)) exitFullscreen()
                 }
                 tasks = mine.sortedBy { order.indexOf(it.id) }
-                tasks.forEach(::adopt)
+                // Workspace membership first, so adoption can target the window's tile.
                 syncWorkspaces()
-                if (!wsSettled && tasks.isNotEmpty()) {
-                    // First sighting after a desk (re)start: only the active workspace stays on screen.
-                    wsSettled = true
-                    for (t in tasks) if (workspaceOf(t) != workspace) park(t)
-                    for (t in tasks) if (workspaceOf(t) == workspace) unpark(t)
-                    layoutNow()
-                }
+                tasks.forEach(::adopt)
+                settleWorkspaces()
             }
             decor.update(
                 tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }
@@ -924,8 +995,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             attempts[t.id] = n
             if (n > 8) return
             val keep = t.mode == MODE_WINDOW && onScreen(t.bounds) && t.id !in fresh && t.id !in raiseAgain
+            val tile = if (tilingEnabled && t.id !in floating && t.id !in minimized) tileFor(t) else null
             val target = when {
                 keep -> t.bounds
+                tile != null -> tile
                 Prefs.maximized(t.pkg) -> workArea
                 else -> fit(Prefs.bounds(t.pkg) ?: defaultBounds())
             }
@@ -945,7 +1018,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         kicks[t.id]?.let { done ->
             // A freshly converted window keeps the layout (and Xiaomi's crop) of whatever size it was launched at
             // until its size really changes. Nudge it by two pixels and back: once early, once after Xiaomi's
-            // launch animation has finished.
+            // launch animation has finished. Tiled windows are resized by the layout itself, so skip them.
+            if (tilingEnabled && t.id !in floating) { kicks.remove(t.id); return@let }
             val age = android.os.SystemClock.uptimeMillis() - (firstSeen.getOrPut(t.id) { android.os.SystemClock.uptimeMillis() })
             val due = if (done == 0) 250 else 1100
             if (decor.owns(t.id) || !onScreen(t.bounds)) return@let
@@ -967,6 +1041,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** False for windows parked off-screen (minimized, or mid-transition). */
     private fun onScreen(b: Rect) = b.left < screen.width() && b.right > 0 && b.top < workArea.bottom
+
+    /** The phone's home app: background, never a managed window. */
+    private val homePkg: String? by lazy {
+        ctx.packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            android.content.pm.PackageManager.MATCH_DEFAULT_ONLY,
+        )?.activityInfo?.packageName
+    }
+
+    private fun isHome(pkg: String) = pkg == "com.miui.home" || pkg == homePkg
 
     /** A sane opening rectangle: fully inside the work area, and never a stale near-full-screen one. */
     private fun fit(r: Rect): Rect {
@@ -1084,6 +1168,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun activate(t: Task) {
         if (workspaceOf(t) != workspace) switchWorkspace(workspaceOf(t))
+        wsParked.remove(t.id)
+        savedWs.remove(t.id)
         minimized.remove(t.id)?.let { ShellClient.request("resize", t.id, *rectArgs(fit(it))) }
         ShellClient.request("focus", t.id)
         svc.scheduleRefresh(60)

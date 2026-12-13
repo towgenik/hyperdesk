@@ -104,6 +104,10 @@ object Prefs {
     fun wsLayout(ws: Int) = sp.getInt("wsLayout:$ws", 0)
     fun setWsLayout(ws: Int, v: Int) = sp.edit().putInt("wsLayout:$ws", v).apply()
 
+    /** Master split of a workspace, 0.25..0.75. */
+    fun wsRatio(ws: Int) = sp.getFloat("wsRatio:$ws", 0.5f)
+    fun setWsRatio(ws: Int, v: Float) = sp.edit().putFloat("wsRatio:$ws", v).apply()
+
     var taskbarLeft: Boolean
         get() = sp.getBoolean("taskbarLeft", false)
         set(v) = sp.edit().putBoolean("taskbarLeft", v).apply()
