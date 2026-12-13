@@ -603,7 +603,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun showMenu() {
         dismissPopup(); hideQuick(); hideHelp(); hideMenu()
-        menuWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, dp(8), barH + dp(6))
+        menuWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, 0, 0)
         menuOpen = true
     }
 
@@ -611,7 +611,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         // Cheap safety net in case an install was missed (the grid updates in place when the list arrives).
         Apps.load(svc)
         dismissPopup(); hideQuick(); hideHelp(); hideMenu()
-        appsWin.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.TOP or Gravity.LEFT, dp(8), barH + dp(8))
+        appsWin.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.CENTER, 0, 0)
         appsOpen = true
     }
 
