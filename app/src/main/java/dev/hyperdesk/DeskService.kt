@@ -206,6 +206,14 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             if (down) d.switchCancel()
             return true
         }
+        // Escape closes an open HyperDesk surface first, wherever the key came from.
+        if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
+            when {
+                d.helpOpen -> { d.hideHelp(); return true }
+                d.menuOpen -> { d.hideMenu(); return true }
+                d.quickOpen -> { d.hideQuick(); return true }
+            }
+        }
 
         // The desktop keymap, in the Omarchy grammar. Exact modifier matches only, so apps keep their keys.
         if (down) {
