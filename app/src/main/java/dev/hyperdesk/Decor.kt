@@ -25,6 +25,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import dev.hyperdesk.shell.ShellClient
 import dev.hyperdesk.shell.Task
 
@@ -539,7 +540,7 @@ class Decor(private val desk: Desk) {
 /** Draws the title bar; shared by the real bar and the drag preview so they look identical. */
 class BarPainter(private val d: Float) {
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1E24.toInt() }
-    private val line = Paint().apply { color = 0x1FFFFFFF }
+    private val line = Paint().apply { color = C.stroke.toArgb() }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0xFFF2F3F5.toInt(); textSize = 13.5f * d; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     }
@@ -559,8 +560,8 @@ class BarPainter(private val d: Float) {
         c: Canvas, l: Float, t: Float, w: Float, h: Float, label: String, icon: Bitmap?, maximized: Boolean,
         radius: Float, hover: Int, active: Boolean = true,
     ) {
-        text.color = if (active) 0xFFF2F3F5.toInt() else 0xFF8B9198.toInt()
-        bg.color = if (active) 0xFF1B1E24.toInt() else 0xFF15171B.toInt()
+        text.color = (if (active) C.text else C.dim).toArgb()
+        bg.color = (if (active) C.surface else C.bar).toArgb()
         path.reset()
         path.addRoundRect(l, t, l + w, t + h, floatArrayOf(radius, radius, radius, radius, 0f, 0f, 0f, 0f), Path.Direction.CW)
         c.drawPath(path, bg)
@@ -582,10 +583,10 @@ class BarPainter(private val d: Float) {
             val bx = l + w - 4 * d - (3 - i) * btnW
             val cx = bx + btnW / 2
             if (hover == i) {
-                hoverBg.color = if (i == 2) 0xFFE5484D.toInt() else 0x24FFFFFF
+                hoverBg.color = if (i == 2) 0xFFE5484D.toInt() else C.hover.toArgb()
                 c.drawRoundRect(bx + 3 * d, t + 9 * d, bx + btnW - 3 * d, t + h - 9 * d, 8 * d, 8 * d, hoverBg)
             }
-            glyph.color = if (hover == 2 && i == 2) Color.WHITE else if (active) 0xFFDDE0E4.toInt() else 0xFF7A8088.toInt()
+            glyph.color = if (hover == 2 && i == 2) Color.WHITE else (if (active) C.text else C.dim).toArgb()
             when (i) {
                 0 -> c.drawLine(cx - s, cy, cx + s, cy, glyph)
                 1 -> if (maximized) {
@@ -712,6 +713,9 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     }
 
     override fun onDraw(c: Canvas) {
+        body.color = C.surface.toArgb()
+        border.color = C.stroke.toArgb()
+        sizeText.color = C.text.toArgb()
         // Wallpaper everywhere above the taskbar that no window covers.
         c.save()
         c.clipRect(area)

@@ -27,6 +27,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import dev.hyperdesk.shell.ShellClient
 import dev.hyperdesk.shell.ShellServer.Pointer
+import androidx.compose.ui.graphics.toArgb
 
 /**
  * Turns the phone's screen into a touchpad and keyboard for the monitor.
@@ -99,7 +100,7 @@ class TouchpadActivity : Activity() {
 
         val root = LinearLayout(this)
         root.orientation = LinearLayout.VERTICAL
-        root.setBackgroundColor(0xFF000000.toInt())
+        root.setBackgroundColor(C.bg.toArgb())
         root.setPadding(dp(12), dp(12), dp(12), dp(12))
 
         val pad = PadView(this)
@@ -111,9 +112,9 @@ class TouchpadActivity : Activity() {
             val b = TextView(this)
             b.text = text
             b.gravity = Gravity.CENTER
-            b.setTextColor(0xFFB8BDC6.toInt())
+            b.setTextColor(C.text.toArgb())
             b.textSize = 14f
-            b.background = GradientDrawable().apply { setColor(0xFF15171B.toInt()); cornerRadius = dp(14).toFloat(); setStroke(dp(1), 0x24FFFFFF) }
+            b.background = GradientDrawable().apply { setColor(C.surface.toArgb()); cornerRadius = dp(14).toFloat(); setStroke(dp(1), C.stroke.toArgb()) }
             if (onTouch != null) b.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
                     MotionEvent.ACTION_DOWN -> { v.alpha = 0.6f; onTouch(true) }
@@ -167,7 +168,7 @@ class TouchpadActivity : Activity() {
         val frame = FrameLayout(this)
         frame.addView(root)
         status = TextView(this).apply {
-            setTextColor(0xFF6B7280.toInt())
+            setTextColor(C.dim.toArgb())
             textSize = 13f
             gravity = Gravity.CENTER
             isClickable = false
@@ -210,8 +211,8 @@ class TouchpadActivity : Activity() {
 
     /** The touch surface. Relative motion with a little acceleration, so slow moves are precise and flicks cover the monitor. */
     private inner class PadView(ctx: Context) : View(ctx) {
-        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x24FFFFFF; style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
-        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF0B0C0E.toInt() }
+        private val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.stroke.toArgb(); style = Paint.Style.STROKE; strokeWidth = dp(1).toFloat() }
+        private val fill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.code.toArgb() }
         private val slop = ViewConfiguration.get(ctx).scaledTouchSlop
         private var lastX = 0f
         private var lastY = 0f
