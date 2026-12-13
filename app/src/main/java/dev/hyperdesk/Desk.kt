@@ -372,7 +372,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (list.isEmpty()) return emptyList()
         val frames = LayoutEngine.layout(
             kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
-            list.size, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1, gap = dp(6),
+            list.size, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1, gap = dp(5), outerGap = dp(10),
         )
         return list.mapIndexedNotNull { i, t ->
             frames.getOrNull(i)?.let { f ->

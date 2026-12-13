@@ -95,6 +95,33 @@ class LayoutEngineTest {
         boxes.forEach { assertTrue(it.width >= 0 && it.height >= 0) }
     }
 
+    @Test fun dwindleHalvesTheLargestCell() {
+        val boxes = LayoutEngine.layout(LayoutKind.Dwindle, area, 4, gap = 0)
+        assertEquals(4, boxes.size)
+        assertInside(boxes, area)
+        assertNoOverlap(boxes)
+        // 1920x1080: split vertically, then the new right half horizontally, then that new
+        // bottom-right cell vertically again - the dwindle spiral.
+        assertEquals(Box(0, 0, 960, 1080), boxes[0])
+        assertEquals(Box(960, 0, 1920, 540), boxes[1])
+        assertEquals(Box(960, 540, 1440, 1080), boxes[2])
+        assertEquals(Box(1440, 540, 1920, 1080), boxes[3])
+    }
+
+    @Test fun dwindleWithGapsStaysInside() {
+        val boxes = LayoutEngine.layout(LayoutKind.Dwindle, area, 6, gap = 5, outerGap = 10)
+        assertEquals(6, boxes.size)
+        assertInside(boxes, area)
+        assertNoOverlap(boxes)
+        boxes.forEach { assertTrue(it.left >= 10 && it.top >= 10 && it.right <= 1910 && it.bottom <= 1070) }
+    }
+
+    @Test fun outerGapIsIndependentOfInnerGap() {
+        val boxes = LayoutEngine.layout(LayoutKind.MasterStack, area, 2, gap = 0, outerGap = 20)
+        assertEquals(Box(20, 20, 960, 1060), boxes[0])
+        assertEquals(Box(960, 20, 1900, 1060), boxes[1])
+    }
+
     @Test fun tinyAreaGivesNothingInsteadOfNegativeSizes() {
         assertEquals(emptyList<Box>(), LayoutEngine.layout(LayoutKind.MasterStack, Box(0, 0, 4, 4), 3, gap = 6))
     }

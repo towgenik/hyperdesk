@@ -15,10 +15,11 @@ data class Box(val left: Int, val top: Int, val right: Int, val bottom: Int) {
 
 /** How a workspace arranges its tiled windows. The index is what gets persisted. */
 enum class LayoutKind(val label: String) {
-    MasterStack("Tiling"),
+    MasterStack("Master"),
     Grid("Grid"),
     Monocle("Monocle"),
     Floating("Floating"),
+    Dwindle("Dwindle"),
     ;
 
     companion object {
@@ -43,16 +44,19 @@ object LayoutEngine {
         ratio: Float = 0.5f,
         masterCount: Int = 1,
         gap: Int = 0,
+        outerGap: Int = gap,
     ): List<Box> {
         if (count <= 0 || area.width <= 0 || area.height <= 0) return emptyList()
         val g = gap.coerceAtLeast(0)
-        val usable = Box(area.left + g, area.top + g, area.right - g, area.bottom - g)
+        val o = outerGap.coerceAtLeast(0)
+        val usable = Box(area.left + o, area.top + o, area.right - o, area.bottom - o)
         if (usable.width <= 0 || usable.height <= 0) return emptyList()
         return when (kind) {
             LayoutKind.Floating -> emptyList()
             LayoutKind.Monocle -> List(count) { usable }
             LayoutKind.Grid -> grid(usable, count, g)
             LayoutKind.MasterStack -> masterStack(usable, count, ratio, masterCount, g)
+            LayoutKind.Dwindle -> dwindle(usable, count, g)
         }
     }
 
@@ -77,6 +81,27 @@ object LayoutEngine {
                 add(Box(a.left + masterWidth + g, top, a.right, top + stackHeight))
             }
         }
+    }
+
+    /** Hyprland's default: each new window splits the largest cell in half, along its longer side. */
+    private fun dwindle(a: Box, n: Int, g: Int): List<Box> {
+        val cells = ArrayList<Box>()
+        cells.add(a)
+        for (i in 1 until n) {
+            // Hyprland's dwindle splits the newest window, alternating along the longer side.
+            val at = cells.size - 1
+            val r = cells[at]
+            val (keep, fresh) = if (r.width >= r.height) {
+                val w = (r.width - g) / 2
+                Box(r.left, r.top, r.left + w, r.bottom) to Box(r.left + w + g, r.top, r.right, r.bottom)
+            } else {
+                val h = (r.height - g) / 2
+                Box(r.left, r.top, r.right, r.top + h) to Box(r.left, r.top + h + g, r.right, r.bottom)
+            }
+            cells[at] = keep
+            cells.add(fresh)
+        }
+        return cells
     }
 
     private fun grid(a: Box, n: Int, g: Int): List<Box> {

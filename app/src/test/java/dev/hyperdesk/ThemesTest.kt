@@ -33,10 +33,10 @@ class ThemesTest {
 
     @Test fun layoutsCycleThroughAllKindsAndWrap() {
         assertEquals(LayoutKind.Grid, LayoutKind.next(LayoutKind.MasterStack))
-        assertEquals(LayoutKind.MasterStack, LayoutKind.next(LayoutKind.Floating))
-        assertEquals(LayoutKind.Floating, LayoutKind.next(LayoutKind.MasterStack, back = true))
+        assertEquals(LayoutKind.Dwindle, LayoutKind.next(LayoutKind.Floating))
+        assertEquals(LayoutKind.Dwindle, LayoutKind.next(LayoutKind.MasterStack, back = true))
         assertEquals(LayoutKind.Monocle, LayoutKind.of(2))
-        assertEquals(LayoutKind.Floating, LayoutKind.of(99))
+        assertEquals(LayoutKind.Dwindle, LayoutKind.of(99))
         assertEquals(LayoutKind.MasterStack, LayoutKind.of(-5))
     }
 }

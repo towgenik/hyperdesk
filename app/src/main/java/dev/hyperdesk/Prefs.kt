@@ -98,7 +98,7 @@ object Prefs {
     fun setWorkspace(pkg: String, ws: Int) = sp.edit().putInt("ws:$pkg", ws).apply()
 
     /** Layout of a workspace, as a LayoutKind index. */
-    fun wsLayout(ws: Int) = sp.getInt("wsLayout:$ws", 0)
+    fun wsLayout(ws: Int) = sp.getInt("wsLayout:$ws", LayoutKind.Dwindle.ordinal)
     fun setWsLayout(ws: Int, v: Int) = sp.edit().putInt("wsLayout:$ws", v).apply()
 
     /** Master split of a workspace, 0.25..0.75. */
