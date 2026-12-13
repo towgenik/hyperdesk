@@ -224,6 +224,8 @@ class TouchpadActivity : Activity() {
         private var dragging = false
         private var scrollX = 0f
         private var scrollY = 0f
+        private var gestureX = 0f
+        private var gestureY = 0f
         private var remX = 0f
         private var remY = 0f
 
@@ -232,6 +234,28 @@ class TouchpadActivity : Activity() {
             c.drawRoundRect(r, dp(22).toFloat(), dp(22).toFloat(), fill)
             r.inset(dp(1).toFloat(), dp(1).toFloat())
             c.drawRoundRect(r, dp(22).toFloat(), dp(22).toFloat(), outline)
+        }
+
+        /**
+         * Omarchy's touchpad gestures: three fingers switch workspaces (left/right) or open the
+         * menu (down) and apps grid (up); four fingers take the window along or toggle full screen.
+         */
+        private fun runGesture() {
+            val d = desk() ?: return
+            if (kotlin.math.hypot(gestureX, gestureY) < dp(70)) return
+            val horizontal = kotlin.math.abs(gestureX) > kotlin.math.abs(gestureY)
+            if (maxFingers == 3) {
+                when {
+                    horizontal && gestureX < 0 -> d.switchWorkspace(if (d.workspace <= 1) d.wsCount else d.workspace - 1)
+                    horizontal -> d.switchWorkspace(if (d.workspace >= d.wsCount) 1 else d.workspace + 1)
+                    gestureY > 0 -> d.toggleMenu()
+                    else -> d.toggleApps()
+                }
+            } else if (horizontal) {
+                d.moveToWorkspace(if (gestureX > 0) (if (d.workspace >= d.wsCount) 1 else d.workspace + 1) else (if (d.workspace <= 1) d.wsCount else d.workspace - 1), follow = true)
+            } else if (gestureY > 0) {
+                d.focusedTask()?.let { d.toggleFullscreen(it) }
+            }
         }
 
         private fun centroid(e: MotionEvent): Pair<Float, Float> {
@@ -249,6 +273,7 @@ class TouchpadActivity : Activity() {
                     moved = false
                     fingers = 1; maxFingers = 1
                     remX = 0f; remY = 0f
+                    gestureX = 0f; gestureY = 0f
                     // A second touch right after a tap starts a drag.
                     if (now - lastTapUp < 280) {
                         dragging = true
@@ -272,6 +297,12 @@ class TouchpadActivity : Activity() {
                     if (!moved && kotlin.math.hypot(e.x - lastX, e.y - lastY) < slop && e.pointerCount == 1 && kotlin.math.hypot(dx, dy) < slop) return true
                     moved = true
                     lastX = x; lastY = y
+                    if (e.pointerCount >= 3) {
+                        // Three- and four-finger swipes are desktop gestures, not scrolling.
+                        gestureX += dx
+                        gestureY += dy
+                        return true
+                    }
                     if (e.pointerCount >= 2) {
                         // Natural scrolling: content follows the fingers.
                         scrollX += dx; scrollY += dy
@@ -298,7 +329,9 @@ class TouchpadActivity : Activity() {
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    if (dragging) {
+                    if (maxFingers >= 3 && e.actionMasked == MotionEvent.ACTION_UP) {
+                        runGesture()
+                    } else if (dragging) {
                         dragging = false
                         ShellClient.pointer(Pointer.BUTTON, BTN_LEFT, 0)
                         // A quick second tap with no movement is a double-click: the press above plus this release was click two.
