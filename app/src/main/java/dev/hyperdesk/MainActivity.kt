@@ -193,7 +193,6 @@ class MainActivity : ComponentActivity() {
         var themeId by remember { mutableStateOf(Prefs.themeName) }
         var tiling by remember { mutableStateOf(Prefs.tiling) }
         var scale by remember { mutableStateOf(Prefs.scale) }
-        var taskbarLeft by remember { mutableStateOf(Prefs.taskbarLeft) }
         var dockDnd by remember { mutableStateOf(Prefs.dockDnd) }
         var photoVersion by remember { mutableStateOf(0) }
         onPhotoPicked = { wallpaper = -1; photoVersion++ }
@@ -354,10 +353,6 @@ class MainActivity : ComponentActivity() {
                             Label("Use your own picture as the wallpaper", 15.sp, C.text, maxLines = 2)
                             Pill(if (photoPreview != null) "Choose another photo" else "Choose a photo") { pickPhoto.launch("image/*") }
                         }
-                    }
-                    Toggle("Taskbar on the left", "Start button and apps at the left edge instead of the middle.", taskbarLeft) {
-                        taskbarLeft = it; Prefs.taskbarLeft = it
-                        DeskService.instance?.desk?.taskbarLeft = it
                     }
                 }
 

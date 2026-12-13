@@ -10,8 +10,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ### Changed
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,
   Nord, Everforest, Kanagawa, Rose Pine, Matte Black, ...) plus **Dynamic**, which takes its palette from
-  Android's Material You colours. Settings → Look shows them as swatches. The old light/dark switch, accent
-  picker and wallpaper presets are gone; the wallpaper now follows the theme.
+  Android's Material You colours. Settings → Look shows them as swatches, and the wallpaper follows the theme.
+  The old light/dark switch, accent picker, wallpaper presets and snap-layout menu are gone.
+- The shell is laid out like Omarchy's: the bar is at the top (menu and workspaces on the left, the clock in the
+  centre, the tray on the right), `Super+Space` opens a compact menu, `Super+Alt+Space` the apps grid, and the
+  Windows-style start menu and bottom taskbar are gone.
 - Keyboard shortcuts now follow Omarchy's grammar: `Super` is the desktop key, `Super+K` shows the full map,
   `Super+Space` opens the menu, `Super+Q/W` closes a window, `Super+M` minimizes, `Super+F` goes full screen,
   `Super+Alt+F` maximizes, `Super+comma` opens notifications, `Super+Ctrl+T` cycles the theme,

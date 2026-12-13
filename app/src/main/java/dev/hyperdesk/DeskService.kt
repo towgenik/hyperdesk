@@ -210,7 +210,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
             when {
                 d.helpOpen -> { d.hideHelp(); return true }
-                d.menuOpen -> { d.hideMenu(); return true }
+                d.menuOpen || d.appsOpen -> { d.hideMenu(); return true }
                 d.quickOpen -> { d.hideQuick(); return true }
             }
         }

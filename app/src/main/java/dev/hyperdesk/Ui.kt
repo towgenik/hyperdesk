@@ -272,65 +272,62 @@ fun HoverBox(
 
 @Composable
 fun TaskbarContent(desk: Desk) {
-    Box(Modifier.fillMaxSize().background(C.bar)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(C.stroke))
-        // Start button and apps sit in the middle of the screen; the tray stays on the right.
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 8.dp),
-            horizontalArrangement = if (desk.taskbarLeft) Arrangement.Start else Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            HoverBox(Modifier.size(46.dp, 40.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
-            Spacer(Modifier.width(8.dp))
+    // Omarchy's bar has no background of its own: the themed wallpaper shows through.
+    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Left: the menu and the workspaces, then the running apps (our stand-in for the dock).
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            HoverBox(Modifier.size(30.dp, 28.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
+            Spacer(Modifier.width(6.dp))
             WorkspacePills(desk)
             Spacer(Modifier.width(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
             }
         }
-    }
-    Row(
-        Modifier.fillMaxSize().padding(horizontal = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Spacer(Modifier.weight(1f))
-        if (!desk.helper) {
-            Box(Modifier.clip(RoundedCornerShape(8.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 10.dp, vertical = 5.dp)) {
-                Label("Helper offline — window controls disabled", 12.sp, C.accent, FontWeight.Medium)
-            }
-            Spacer(Modifier.width(8.dp))
-        }
-        HoverBox(Modifier.size(40.dp), onClick = { desk.back() }) { BackGlyph() }
-        HoverBox(Modifier.size(40.dp), onClick = { desk.showDesktop() }) { DesktopGlyph() }
-        Spacer(Modifier.width(2.dp))
-        HoverBox(Modifier.height(40.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) {
-            Row(Modifier.padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Centre: the clock, like Omarchy's.
+        HoverBox(Modifier.height(30.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) {
+            Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (Notifs.list.isNotEmpty()) {
-                    Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(C.accent))
-                    Spacer(Modifier.width(10.dp))
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(C.accent))
+                    Spacer(Modifier.width(8.dp))
                 }
                 Clock()
             }
         }
+        // Right: the tray - helper state and the quick settings.
+        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            if (!desk.helper) {
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Label("helper offline", 11.sp, C.accent, FontWeight.Medium)
+                }
+            } else {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(C.ok))
+            }
+            Spacer(Modifier.width(12.dp))
+            HoverBox(Modifier.size(28.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) { Glyph(Icon.Gear, C.text, 15.dp) }
+        }
     }
 }
 
-/** Omarchy-style workspace indicators: the number of each workspace, filled while it has windows. */
+/** Omarchy-style workspace indicators: plain numbers, the active one in the accent colour. */
 @Composable
 private fun WorkspacePills(desk: Desk) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
         for (i in 1..desk.wsCount) {
             val active = i == desk.workspace
             val occupied = desk.workspaceHasWindows(i)
-            val shape = RoundedCornerShape(6.dp)
             Box(
-                Modifier.height(20.dp).width(if (active) 26.dp else 18.dp)
-                    .clip(shape)
-                    .background(if (active) C.accent else if (occupied) C.active else Color.Transparent)
-                    .border(1.dp, if (active) C.accent else C.stroke, shape)
+                Modifier.size(20.dp).clip(RoundedCornerShape(5.dp))
+                    .background(if (active) C.active else Color.Transparent)
                     .mouseClick { desk.switchWorkspace(i) },
                 contentAlignment = Alignment.Center,
-            ) { Label("$i", 10.sp, if (active) C.onAccent else if (occupied) C.text else C.dim, FontWeight.Medium) }
+            ) {
+                Label(
+                    "$i", 11.sp,
+                    if (active) C.accent else if (occupied) C.text else C.dim,
+                    if (active) FontWeight.SemiBold else FontWeight.Normal,
+                )
+            }
         }
     }
 }
@@ -343,9 +340,9 @@ private fun AppButton(desk: Desk, e: BarEntry) {
     LaunchedEffect(hovered) {
         if (hovered) { delay(450); desk.showTip(x, app.label, if (e.running) e.pkg else null) } else desk.hideTip()
     }
-    val indicator by animateDpAsState(if (e.focused) 18.dp else if (e.running) 6.dp else 0.dp, label = "indicator")
+    val indicator by animateDpAsState(if (e.focused) 14.dp else if (e.running) 5.dp else 0.dp, label = "indicator")
     HoverBox(
-        Modifier.padding(horizontal = 2.dp).size(46.dp, 42.dp).onGloballyPositioned { x = it.positionInWindow().x.toInt() },
+        Modifier.padding(horizontal = 1.dp).size(38.dp, 32.dp).onGloballyPositioned { x = it.positionInWindow().x.toInt() },
         selected = e.focused,
         onSecondary = { desk.showPopup(x, desk.menuFor(e)) },
         onTertiary = { desk.closeApp(e.pkg) },
@@ -353,7 +350,7 @@ private fun AppButton(desk: Desk, e: BarEntry) {
         onClick = { desk.dismissPopup(); desk.hideTip(); desk.onBarClick(e.pkg) },
     ) {
         val lift by animateFloatAsState(if (hovered) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "lift")
-        Image(app.icon, app.label, Modifier.size(30.dp).graphicsLayer { translationY = -2.dp.toPx() * lift; scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift })
+        Image(app.icon, app.label, Modifier.size(24.dp).graphicsLayer { translationY = -2.dp.toPx() * lift; scaleX = 1f + 0.08f * lift; scaleY = 1f + 0.08f * lift })
         Box(Modifier.fillMaxSize().padding(bottom = 2.dp), contentAlignment = Alignment.BottomCenter) {
             Box(Modifier.size(indicator, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (e.focused) C.accent else C.dim))
         }
@@ -374,18 +371,6 @@ private fun StartGlyph() = Canvas(Modifier.size(20.dp)) {
 }
 
 @Composable
-private fun BackGlyph() = Canvas(Modifier.size(16.dp)) {
-    val w = 1.8.dp.toPx()
-    drawLine(C.text, Offset(size.width * 0.65f, size.height * 0.15f), Offset(size.width * 0.3f, size.height * 0.5f), w, StrokeCap.Round)
-    drawLine(C.text, Offset(size.width * 0.3f, size.height * 0.5f), Offset(size.width * 0.65f, size.height * 0.85f), w, StrokeCap.Round)
-}
-
-@Composable
-private fun DesktopGlyph() = Canvas(Modifier.size(18.dp, 14.dp)) {
-    drawRoundRect(C.text, size = size, cornerRadius = CornerRadius(3.dp.toPx()), style = Stroke(1.6.dp.toPx()))
-}
-
-@Composable
 private fun Clock() {
     val ctx = LocalContext.current
     val now by produceState(System.currentTimeMillis()) {
@@ -402,17 +387,47 @@ private fun Clock() {
     val date = remember(now / 60000) { SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (battery >= 0) {
-            Label("$battery%", 12.sp, C.dim)
-            Spacer(Modifier.width(12.dp))
+            Label("$battery%", 11.sp, C.dim)
+            Spacer(Modifier.width(10.dp))
         }
-        Column(horizontalAlignment = Alignment.End) {
-            Label(time, 13.sp, C.text, FontWeight.Medium)
-            Label(date, 11.sp, C.dim)
-        }
+        Label(time, 12.sp, C.text, FontWeight.Medium)
+        Spacer(Modifier.width(8.dp))
+        Label(date, 10.sp, C.dim)
     }
 }
 
 // ---------------------------------------------------------------- start menu
+
+/** One row of the Omarchy-style menu: a section header or an action with an optional key hint. */
+class MenuRow(val label: String, val hint: String = "", val header: Boolean = false, val action: (() -> Unit)? = null)
+
+/** Omarchy's menu: a compact list of sections and actions, opened by Super+Space or the bar glyph. */
+@Composable
+fun MenuContent(desk: Desk) {
+    val shape = RoundedCornerShape(12.dp)
+    Column(
+        Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.stroke, shape)
+            .padding(vertical = 6.dp).verticalScroll(rememberScrollState()),
+    ) {
+        desk.menuEntries().forEach { row ->
+            if (row.header) {
+                Label(row.label.uppercase(), 10.sp, C.dim, FontWeight.SemiBold, Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp))
+            } else {
+                val src = remember { MutableInteractionSource() }
+                val hovered by src.collectIsHoveredAsState()
+                Row(
+                    Modifier.fillMaxWidth().background(if (hovered) C.hover else Color.Transparent).hoverable(src)
+                        .mouseClick { desk.hideMenu(); row.action?.invoke() }
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Label(row.label, 13.sp, C.text, modifier = Modifier.weight(1f))
+                    if (row.hint.isNotEmpty()) Label(row.hint, 10.sp, C.dim)
+                }
+            }
+        }
+    }
+}
 
 @Composable
 fun StartMenuContent(desk: Desk) {

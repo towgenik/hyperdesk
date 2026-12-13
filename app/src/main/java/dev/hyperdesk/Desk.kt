@@ -26,13 +26,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private val density get() = ctx.resources.displayMetrics.density
     fun dp(v: Int) = (v * density + 0.5f).toInt()
-    val barH get() = dp(48)
+    val barH get() = dp(40)
 
     val screen: Rect get() = wm.maximumWindowMetrics.bounds
-    /** Everything above the taskbar. */
-    val deskArea: Rect get() = screen.let { Rect(0, 0, it.width(), it.height() - barH) }
+    /** Everything below the top bar. */
+    val deskArea: Rect get() = screen.let { Rect(0, barH, it.width(), it.height()) }
     /** Where an app's own rectangle may go: the desk minus room for the title bar drawn above it. */
-    val workArea: Rect get() = deskArea.also { it.top = decor.barH }
+    val workArea: Rect get() = deskArea.also { it.top += decor.barH }
 
     /** Windows on this display, in the order they were first seen. */
     var tasks: List<Task> = emptyList()
@@ -43,9 +43,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         private set
     var menuOpen by mutableStateOf(false)
         private set
+    var appsOpen by mutableStateOf(false)
+        private set
     var panelOff by mutableStateOf(false)
         private set
-    var taskbarLeft by mutableStateOf(Prefs.taskbarLeft)
 
     // Exclusive full screen: one window covers the whole monitor, with no title bar and no taskbar.
     var fullscreenId = -1
@@ -116,7 +117,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toggleFullscreen(t: Task) = if (fullscreenId == t.id) exitFullscreen() else enterFullscreen(t)
 
-    private fun showTaskbar() = taskbar.show(WindowManager.LayoutParams.MATCH_PARENT, barH, Gravity.BOTTOM, 0, 0, keepScreenOn = true)
+    private fun showTaskbar() = taskbar.show(WindowManager.LayoutParams.MATCH_PARENT, barH, Gravity.TOP, 0, 0, keepScreenOn = true)
 
     private fun enterFullscreen(t: Task) {
         exitFullscreen()
@@ -432,7 +433,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     // The taskbar also hears every click elsewhere on the monitor, which is our cue that focus may have changed.
     private val taskbar = OverlayWindow(this, focusable = false, onOutside = { svc.burstRefresh() }) { TaskbarContent(this) }
-    private val startMenu = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { StartMenuContent(this) }
+    private val menuWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { MenuContent(this) }
+    private val appsWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { StartMenuContent(this) }
     private var popup: OverlayWindow? = null
 
     // Alt+Tab switcher
@@ -597,21 +599,58 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toggleMenu() = if (menuOpen) hideMenu() else showMenu()
 
+    fun toggleApps() = if (appsOpen) hideMenu() else showApps()
+
     fun showMenu() {
-        // Cheap safety net in case an install was missed (the menu updates in place when the list arrives).
-        Apps.load(svc)
-        hideHelp()
-        dismissPopup()
-        hideQuick()
-        if (taskbarLeft) startMenu.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.BOTTOM or Gravity.LEFT, dp(12), barH + dp(12))
-        else startMenu.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, barH + dp(12))
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        menuWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, dp(8), barH + dp(6))
         menuOpen = true
     }
 
-    fun hideMenu() {
-        startMenu.hide()
-        menuOpen = false
+    fun showApps() {
+        // Cheap safety net in case an install was missed (the grid updates in place when the list arrives).
+        Apps.load(svc)
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        appsWin.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.TOP or Gravity.LEFT, dp(8), barH + dp(8))
+        appsOpen = true
     }
+
+    fun hideMenu() {
+        menuWin.hide()
+        appsWin.hide()
+        menuOpen = false
+        appsOpen = false
+    }
+
+    /** The Omarchy-style menu: sections of actions, all reachable without a mouse. */
+    fun menuEntries(): List<MenuRow> = listOf(
+        MenuRow("Apps", header = true),
+        MenuRow("All apps", "Super+Alt+Space") { toggleApps() },
+        MenuRow("Windows", header = true),
+        MenuRow("Close window", "Super+Q") { focusedTask()?.let { close(it) } },
+        MenuRow("Minimize", "Super+M") { focusedTask()?.let { minimize(it) } },
+        MenuRow("Float / tile", "Super+T") { toggleFloating() },
+        MenuRow("Full screen", "Super+F") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
+        MenuRow("Layouts", header = true),
+        MenuRow("Next layout", "Super+L") { cycleLayout() },
+        MenuRow("Previous layout", "Super+Alt+L") { cycleLayout(back = true) },
+        MenuRow("Workspaces", header = true),
+        MenuRow("Next workspace", "Super+Tab") { switchWorkspace(if (workspace >= wsCount) 1 else workspace + 1) },
+        MenuRow("Move window to next workspace", "Super+Shift+2") { moveToWorkspace(if (workspace >= wsCount) 1 else workspace + 1, follow = false) },
+        MenuRow("Appearance", header = true),
+        MenuRow("Theme: ${C.theme.name}", "Super+Ctrl+T") { cycleTheme() },
+        MenuRow("Wallpaper", "Super+Ctrl+W") { cycleWallpaper() },
+        MenuRow(if (barHidden) "Show the bar" else "Hide the bar", "Super+Shift+Space") { toggleBar() },
+        MenuRow("Setup", header = true),
+        MenuRow("HyperDesk settings", "Super+,") { launch(ctx.packageName) },
+        MenuRow("Setup guide") {
+            svc.startActivity(Intent(svc, MainActivity::class.java).putExtra("guide", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        },
+        MenuRow("System", header = true),
+        MenuRow("Quick settings", "Super+A") { toggleQuick() },
+        MenuRow("Lock screen", "Super+Ctrl+L") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
+        MenuRow("Power menu", "Super+Esc") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
+    )
 
     fun showPopup(anchorX: Int, items: List<MenuItem>) {
         dismissPopup()
@@ -620,7 +659,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             PopupContent(items) { dismissPopup() }
         }
         val x = anchorX.coerceIn(dp(8), maxOf(dp(8), screen.width() - dp(260)))
-        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.LEFT, x, barH + dp(8))
+        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, x, barH + dp(8))
         popup = w
     }
 
@@ -720,7 +759,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun runAction(b: KeyBinding) {
         val t = focusedTask()
         when (b.action) {
-            Keymap.MENU, Keymap.APPS -> toggleMenu()
+            Keymap.MENU -> toggleMenu()
+            Keymap.APPS -> toggleApps()
             Keymap.SYSTEM_MENU -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
             Keymap.LOCK -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
             Keymap.HELP -> toggleHelp()
@@ -771,7 +811,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (!Prefs.notifications) return
         ui.post {
             toastNotif = n
-            notifWin.show(dp(380), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(16), dp(16))
+            notifWin.show(dp(380), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(16), barH + dp(16))
             ui.removeCallbacks(hideNotif)
             ui.postDelayed(hideNotif, 5500)
         }
@@ -832,7 +872,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toggleQuick() = if (quickOpen) hideQuick() else {
         dismissPopup(); hideMenu(); hideHelp()
-        quickWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.RIGHT, dp(12), barH + dp(12))
+        quickWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(12), barH + dp(12))
         quickOpen = true
     }
 
@@ -843,7 +883,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toast(text: String) {
         toastText = text
-        toastWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, barH + dp(28))
+        toastWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, barH + dp(12))
         ui.removeCallbacks(hideToast)
         ui.postDelayed(hideToast, 2200)
     }
@@ -852,13 +892,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun showTip(anchorX: Int, text: String, pkg: String? = null) {
         hideTip()
-        if (popup != null || menuOpen) return
+        if (popup != null || menuOpen || appsOpen) return
         tipText = text
         val t = pkg?.let { p -> tasks.filter { it.pkg == p }.minByOrNull { zOrder.indexOf(it.id) } }
         tipTask = t?.id ?: -1
         if (t != null) loadPreviews(listOf(t))
         val w = OverlayWindow(this, focusable = false, touchable = false) { TipContent(tipText, previews[tipTask]) }
-        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.LEFT, maxOf(dp(4), anchorX - dp(8)), barH + dp(6))
+        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, maxOf(dp(4), anchorX - dp(8)), barH + dp(6))
         tipWin = w
     }
 
@@ -892,8 +932,6 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val items = ArrayList<MenuItem>()
         if (t != null && helper) {
             items += MenuItem(if (isMaximized(t.bounds)) "Restore size" else "Maximize") { toggleMaximize(t) }
-            items += MenuItem("Snap left") { snap(t, true) }
-            items += MenuItem("Snap right") { snap(t, false) }
             items += MenuItem(if (isMinimized(t)) "Show" else "Minimize") { if (isMinimized(t)) activate(t) else minimize(t) }
             items += MenuItem("New window") { newWindow(e.pkg) }
             items += MenuItem("Move to phone screen") { moveToPhone(t) }
@@ -917,7 +955,6 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 moveToWorkspace(if (workspaceOf(t) >= wsCount) 1 else workspaceOf(t) + 1, follow = false)
             }
         }
-        for ((name, r) in layouts()) items += MenuItem(name) { rememberNormal(t, t.bounds); place(t, r) }
         items += MenuItem("New window") { newWindow(t.pkg) }
         items += MenuItem("Move to phone screen") { moveToPhone(t) }
         items += MenuItem("Close", danger = true) { close(t) }

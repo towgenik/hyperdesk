@@ -105,9 +105,6 @@ object Prefs {
     fun wsRatio(ws: Int) = sp.getFloat("wsRatio:$ws", 0.5f)
     fun setWsRatio(ws: Int, v: Float) = sp.edit().putFloat("wsRatio:$ws", v).apply()
 
-    var taskbarLeft: Boolean
-        get() = sp.getBoolean("taskbarLeft", false)
-        set(v) = sp.edit().putBoolean("taskbarLeft", v).apply()
 
     /** Switch the phone to do-not-disturb while a monitor is connected. */
     var dockDnd: Boolean
