@@ -126,6 +126,8 @@ Done and pushed on `experimental`:
 - **Gestures**: touchpad 3-finger left/right = workspace, down = menu, up = apps grid; 4-finger
   left/right = move window, down = fullscreen.
 - **Bar background** can be clear (default), glassy or opaque (menu → Bar background).
+- **Action bar**: the platform action bar is gone (`HyperDeskTheme` with `windowActionBar=false`), so the
+  Compose UI starts right under the status bar.
 
 Verified in the emulator (see below): menu open/Enter/Escape, dwindle with 1-4 windows, gaps toggle,
 theme switching (4 themes), theme picker open/close, workspace switch, apps grid.
