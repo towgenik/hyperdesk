@@ -40,7 +40,12 @@ android {
         buildConfigField("String", "REPO", "\"3ig/hyperdesk\"")
         // Every phone with USB-C video output that runs HyperOS is 64-bit ARM; this keeps the other
         // architectures' copies of the TLS library (used for Wireless debugging) out of the APK.
-        ndk { abiFilters += "arm64-v8a" }
+        // Emulators cannot load the ARM libraries, so pass -PhyperdeskAbis=x86_64 (comma-separated
+        // for more) when building for one; releases and CI keep the arm64 default.
+        ndk {
+            abiFilters += (providers.gradleProperty("hyperdeskAbis").orNull ?: "arm64-v8a")
+                .split(',').map(String::trim).filter(String::isNotEmpty)
+        }
     }
 
     // The release key lives outside the repo; its location and passwords come from ~/.gradle/gradle.properties
