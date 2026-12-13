@@ -401,28 +401,74 @@ private fun Clock() {
 /** One row of the Omarchy-style menu: a section header or an action with an optional key hint. */
 class MenuRow(val label: String, val hint: String = "", val header: Boolean = false, val action: (() -> Unit)? = null)
 
-/** Omarchy's menu: a compact list of sections and actions, opened by Super+Space or the bar glyph. */
+/** Omarchy's menu: a compact, searchable list of sections and actions, driven by keys or the mouse. */
 @Composable
 fun MenuContent(desk: Desk) {
+    val rows = desk.menuEntries()
+    var query by remember { mutableStateOf("") }
+    var selected by remember { mutableStateOf(0) }
+    val visible = if (query.isBlank()) rows else rows.filter { !it.header && it.label.contains(query.trim(), ignoreCase = true) }
+    val selectable = visible.indices.filter { !visible[it].header }
+    LaunchedEffect(visible.size) { selected = selectable.firstOrNull() ?: 0 }
+    fun step(dir: Int) {
+        if (selectable.isEmpty()) return
+        val at = selectable.indexOf(selected).let { if (it < 0) 0 else it }
+        selected = selectable[(at + dir).mod(selectable.size)]
+    }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
     val shape = RoundedCornerShape(12.dp)
     Column(
         Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.stroke, shape)
-            .padding(vertical = 6.dp).verticalScroll(rememberScrollState()),
+            .padding(vertical = 6.dp)
+            .onPreviewKeyEvent { e ->
+                if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                when (e.key) {
+                    Key.DirectionDown -> { step(1); true }
+                    Key.DirectionUp -> { step(-1); true }
+                    Key.Enter, Key.NumPadEnter -> {
+                        visible.getOrNull(selected)?.action?.let { desk.hideMenu(); it() }
+                        true
+                    }
+                    Key.Escape -> { desk.hideMenu(); true }
+                    else -> false
+                }
+            },
     ) {
-        desk.menuEntries().forEach { row ->
-            if (row.header) {
-                Label(row.label.uppercase(), 10.sp, C.dim, FontWeight.SemiBold, Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp))
-            } else {
-                val src = remember { MutableInteractionSource() }
-                val hovered by src.collectIsHoveredAsState()
-                Row(
-                    Modifier.fillMaxWidth().background(if (hovered) C.hover else Color.Transparent).hoverable(src)
-                        .mouseClick { desk.hideMenu(); row.action?.invoke() }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Label(row.label, 13.sp, C.text, modifier = Modifier.weight(1f))
-                    if (row.hint.isNotEmpty()) Label(row.hint, 10.sp, C.dim)
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(8.dp)).background(C.field)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(Icon.Search, C.dim, 13.dp)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Label("Search", 12.sp, C.dim)
+                BasicTextField(
+                    query, { query = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                    textStyle = TextStyle(color = C.text, fontSize = 12.sp), cursorBrush = SolidColor(C.accent),
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Column(Modifier.verticalScroll(rememberScrollState())) {
+            visible.forEachIndexed { i, row ->
+                if (row.header) {
+                    Label(row.label.uppercase(), 10.sp, C.dim, FontWeight.SemiBold, Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp))
+                } else {
+                    val src = remember { MutableInteractionSource() }
+                    val hovered by src.collectIsHoveredAsState()
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (i == selected) C.active else if (hovered) C.hover else Color.Transparent)
+                            .hoverable(src)
+                            .mouseClick { desk.hideMenu(); row.action?.invoke() }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Label(row.label, 13.sp, C.text, modifier = Modifier.weight(1f))
+                        if (row.hint.isNotEmpty()) Label(row.hint, 10.sp, C.dim)
+                    }
                 }
             }
         }
