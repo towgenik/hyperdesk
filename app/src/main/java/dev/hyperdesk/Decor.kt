@@ -124,7 +124,13 @@ class Decor(private val desk: Desk) {
     private fun find(id: Int) = wins.firstOrNull { it.id == id }
     /** Windows we draw a frame for. A full-screen window gets none. */
     private fun managed(t: Task) = t.mode == 6 && !desk.isFullscreen(t.id)
-    private fun frame(t: Task): Rect = pending[t.id]?.frame ?: if (managed(t)) frameOf(t.bounds) else t.bounds
+    /** Tiled windows have no title bar: the app owns the whole tile. */
+    private fun tiled(t: Task) = managed(t) && desk.isTiled(t.id)
+    private fun frame(t: Task): Rect = pending[t.id]?.frame ?: when {
+        !managed(t) -> t.bounds
+        tiled(t) -> t.bounds
+        else -> frameOf(t.bounds)
+    }
     private fun top(): Task? = ordered().firstOrNull { it.id != liftedId }?.takeIf(::managed)
 
     private fun relayout() {
@@ -141,7 +147,8 @@ class Decor(private val desk: Desk) {
                 val r = frame(t)
                 StageView.Win(
                     r, app?.label ?: t.pkg, app?.icon?.asAndroidBitmap(), t.id == topId, plain = !managed(t),
-                    hover = if (t.id == hoverId) hover else -1, maximized = managed(t) && desk.isMaximized(bodyOf(r)),
+                    hover = if (t.id == hoverId) hover else -1,
+                    maximized = !tiled(t) && managed(t) && desk.isMaximized(bodyOf(r)), noTitle = tiled(t),
                 )
             },
         )
@@ -187,7 +194,7 @@ class Decor(private val desk: Desk) {
         val want = HashMap<Int, Rect>()
         val offsets = HashMap<Int, Int>()
         for ((i, t) in list.withIndex()) {
-            if (!managed(t) || t.id == liftedId || !desk.helper) continue
+            if (!managed(t) || tiled(t) || t.id == liftedId || !desk.helper) continue
             val f = frame(t)
             val barRect = Rect(f.left, f.top, f.right, f.top + barH)
             val span = visibleSpan(barRect, list.subList(0, i).map(::frame)) ?: continue
@@ -216,7 +223,7 @@ class Decor(private val desk: Desk) {
 
     private fun layoutHandles() {
         val t = top()
-        val show = t != null && desk.helper && !desk.isMaximized(bodyOf(frame(t)))
+        val show = t != null && !tiled(t) && desk.helper && !desk.isMaximized(bodyOf(frame(t)))
         if (!show) {
             if (handlesAt != null) handles.forEach { it.second.visibility = View.GONE }
             handlesAt = null
@@ -612,7 +619,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     /** [plain] windows are not managed by us yet: keep the wallpaper off them but draw no chrome. */
     class Win(
         val rect: Rect, val label: String, val icon: Bitmap?, val top: Boolean, val plain: Boolean = false,
-        val hover: Int = -1, val maximized: Boolean = false,
+        val hover: Int = -1, val maximized: Boolean = false, val noTitle: Boolean = false,
     )
 
     private val d = ctx.resources.displayMetrics.density
@@ -734,8 +741,10 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
             c.clipOutRect(w.rect)
             c.drawRect(f, shadow)
             c.restore()
-            painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top)
+            if (!w.noTitle) painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top)
             f.inset(d / 2, d / 2)
+            // The focused window wears the accent border; the rest stay quiet.
+            border.color = (if (w.top) C.accent.copy(alpha = 0.7f) else C.stroke).toArgb()
             c.drawRect(f, border)
             c.restore()
         }

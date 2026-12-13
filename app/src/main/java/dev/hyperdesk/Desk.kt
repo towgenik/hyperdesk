@@ -186,6 +186,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val savedWs = HashMap<Int, Rect>()
     /** Master split per workspace, persisted so a layout survives a restart. */
     private val wsRatio = HashMap<Int, Float>()
+    /** Windows the user explicitly tiled even though the app says it cannot resize. */
+    private val forceTiled = HashSet<Int>()
+    private val warnedFloat = HashSet<Int>()
     /** When a window was last restored from another workspace, to ignore its stale off-screen bounds. */
     private val unparkedAt = HashMap<Int, Long>()
     private var layoutPending = false
@@ -255,10 +258,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val w = t ?: focusedTask() ?: return
         if (w.id in floating) {
             floating.remove(w.id)
+            forceTiled.add(w.id)
             savedFloat[w.id] = Rect(w.bounds)
             layoutNow()
         } else {
             floating.add(w.id)
+            forceTiled.remove(w.id)
             place(w, fit(Prefs.bounds(w.pkg) ?: defaultBounds()))
         }
         toast(if (w.id in floating) "Floating window" else "Tiled window")
@@ -346,6 +351,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private fun layoutNow() {
         if (!tilingEnabled) return
+        autoFloat()
         val frames = layoutFrames()
         if (frames.isEmpty()) return
         for ((t, body) in frames) {
@@ -368,14 +374,32 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         )
         return list.mapIndexedNotNull { i, t ->
             frames.getOrNull(i)?.let { f ->
-                // The tile includes the title bar that Decor draws above the app's own rectangle.
-                t to Rect(f.left, f.top + decor.barH, f.right, f.bottom)
+                // Tiled windows have no title bar (Decor knows), so the app gets the whole tile.
+                t to Rect(f.left, f.top, f.right, f.bottom)
             }
+        }
+    }
+
+    /** Apps that cannot be resized keep their own size as floating windows instead of being crushed into a tile. */
+    private fun autoFloat() {
+        val ids = wsOrder[workspace] ?: return
+        for (id in ids) {
+            val t = tasks.firstOrNull { it.id == id } ?: continue
+            if (t.resizeable || id in floating || id in forceTiled || id in minimized || id in wsParked) continue
+            floating.add(id)
+            savedFloat[id] = Rect(t.bounds)
+            if (warnedFloat.add(id)) toast("${Apps.get(ctx, t.pkg)?.label ?: t.pkg} can't be resized: kept floating")
         }
     }
 
     /** Where a window belongs in the tiling, if it is part of it. */
     private fun tileFor(t: Task): Rect? = layoutFrames().firstOrNull { it.first.id == t.id }?.second
+
+    /** True when the layout owns this window's rectangle, so Decor draws no title bar for it. */
+    fun isTiled(id: Int): Boolean =
+        tilingEnabled && id !in floating && id !in minimized && id !in wsParked &&
+            LayoutKind.of(Prefs.wsLayout(workspace)) != LayoutKind.Floating &&
+            wsOrder[workspace]?.contains(id) == true
 
     private fun parkWs(t: Task) {
         if (t.id in wsParked) return
