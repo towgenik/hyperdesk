@@ -56,6 +56,13 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         syncDisplays()
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // The theme may follow the system's light/dark mode: re-read it and repaint what is cached.
+        C.apply(this)
+        desk?.decor?.reloadWallpaper()
+    }
+
     override fun onDestroy() {
         instance = null
         ShellClient.onConnected.remove(onHelper)

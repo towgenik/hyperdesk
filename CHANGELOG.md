@@ -10,7 +10,7 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ### Added
 - Light theme. Settings → Look has System / Light / Dark; the default follows the phone. Everything HyperDesk
   draws follows it: the settings and setup screens, the desktop (taskbar, start menu, quick settings, menus,
-  notifications, window frames), and the touchpad.
+  notifications, window frames), the wallpapers (each preset has a near-white version) and the touchpad.
 
 ## [0.1.1] - 2026-11-25
 

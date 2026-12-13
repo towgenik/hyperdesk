@@ -197,7 +197,7 @@ class MainActivity : ComponentActivity() {
         var dockDnd by remember { mutableStateOf(Prefs.dockDnd) }
         var photoVersion by remember { mutableStateOf(0) }
         onPhotoPicked = { wallpaper = -1; photoVersion++ }
-        val photoPreview = remember(photoVersion) { if (Wallpaper.photo.exists()) Wallpaper.render(480, 200, -1).asImageBitmap() else null }
+        val photoPreview = remember(photoVersion, C.dark) { if (Wallpaper.photo.exists()) Wallpaper.render(480, 200, -1).asImageBitmap() else null }
         var autoTouchpad by remember { mutableStateOf(Prefs.autoTouchpad) }
         var autoKeyboard by remember { mutableStateOf(Prefs.autoKeyboard) }
         var notifications by remember { mutableStateOf(Prefs.notifications) }
@@ -301,7 +301,7 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Card("Wallpaper") {
-                    val previews = remember { Wallpaper.names.indices.map { Wallpaper.render(480, 200, it).asImageBitmap() } }
+                    val previews = remember(C.dark) { Wallpaper.names.indices.map { Wallpaper.render(480, 200, it).asImageBitmap() } }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Wallpaper.names.forEachIndexed { i, name ->
                             val sel = wallpaper == i
@@ -362,6 +362,8 @@ class MainActivity : ComponentActivity() {
                                 Prefs.theme = mode
                                 C.apply(this@MainActivity)
                                 applySystemBars()
+                                // The wallpapers have a light and a dark version; the desktop caches its bitmap.
+                                DeskService.instance?.desk?.decor?.reloadWallpaper()
                             }
                         }
                     }
