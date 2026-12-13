@@ -81,6 +81,29 @@ object Prefs {
         get() = sp.getInt("theme", 0)
         set(v) = sp.edit().putInt("theme", v).apply()
 
+    /** Tiling window manager on the monitor. */
+    var tiling: Boolean
+        get() = sp.getBoolean("tiling", true)
+        set(v) = sp.edit().putBoolean("tiling", v).apply()
+
+    /** Number of virtual workspaces on the monitor. */
+    var wsCount: Int
+        get() = sp.getInt("wsCount", 5)
+        set(v) = sp.edit().putInt("wsCount", v).apply()
+
+    /** Workspace shown last, restored when the desktop comes back. */
+    var activeWorkspace: Int
+        get() = sp.getInt("activeWorkspace", 1)
+        set(v) = sp.edit().putInt("activeWorkspace", v).apply()
+
+    /** Workspace remembered for an app (0 = none yet). */
+    fun workspaceOf(pkg: String) = sp.getInt("ws:$pkg", 0)
+    fun setWorkspace(pkg: String, ws: Int) = sp.edit().putInt("ws:$pkg", ws).apply()
+
+    /** Layout of a workspace, as a LayoutKind index. */
+    fun wsLayout(ws: Int) = sp.getInt("wsLayout:$ws", 0)
+    fun setWsLayout(ws: Int, v: Int) = sp.edit().putInt("wsLayout:$ws", v).apply()
+
     var taskbarLeft: Boolean
         get() = sp.getBoolean("taskbarLeft", false)
         set(v) = sp.edit().putBoolean("taskbarLeft", v).apply()

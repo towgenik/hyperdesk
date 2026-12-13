@@ -71,6 +71,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "minimize" -> task()?.let(::minimize)
             "apps" -> android.util.Log.i("HyperDesk", "apps=${Apps.all.size} has(${a.getOrNull(1)})=${Apps.all.any { it.pkg == a.getOrNull(1) }}")
             "scale" -> { Prefs.scale = a.getOrNull(1)?.toIntOrNull() ?: 100; applyScale() }
+            "ws" -> switchWorkspace(a.getOrNull(1)?.toIntOrNull() ?: 1)
+            "wsmove" -> moveToWorkspace(a.getOrNull(1)?.toIntOrNull() ?: 1, follow = a.getOrNull(2) != "0")
+            "cyclelayout" -> cycleLayout(a.getOrNull(1) == "back")
+            "float" -> toggleFloating()
+            "tiling" -> setTiling(a.getOrNull(1) != "0")
+            "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
         }
     }
 
@@ -144,6 +150,187 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
     private companion object { const val MODE_WINDOW = 6 }
     private val order = ArrayList<Int>()
+
+    // ---- workspaces and tiling ----
+    //
+    // Every window belongs to one workspace. Only the active workspace's windows are on screen;
+    // the others are parked below the display (the same mechanism minimize uses) and laid out
+    // again when their workspace comes back. Tiling is the layout engine in LayoutEngine.kt.
+
+    var tilingEnabled by mutableStateOf(Prefs.tiling)
+        private set
+    var workspace by mutableStateOf(Prefs.activeWorkspace.coerceIn(1, Prefs.wsCount))
+        private set
+    val wsCount get() = Prefs.wsCount
+
+    /** task id → workspace. */
+    private val wsOf = HashMap<Int, Int>()
+    /** workspace → task ids in tile order (masters first). */
+    private val wsOrder = HashMap<Int, MutableList<Int>>()
+    /** workspace → the window to focus when coming back. */
+    private val wsFocus = HashMap<Int, Int>()
+    /** Windows the user took out of the layout (Super+T). */
+    private val floating = HashSet<Int>()
+    private val savedFloat = HashMap<Int, Rect>()
+    private var layoutPending = false
+    private var knownWs: Set<Int> = emptySet()
+    private var wsSettled = false
+
+    fun workspaceOf(t: Task): Int = wsOf[t.id] ?: 1
+
+    fun workspaceHasWindows(ws: Int): Boolean =
+        (wsOrder[ws] ?: emptyList()).any { id -> tasks.any { it.id == id } }
+
+    fun switchWorkspace(n: Int) {
+        val target = n.coerceIn(1, wsCount)
+        if (target == workspace) return
+        if (fullscreenId != -1) exitFullscreen()
+        focusedTask()?.let { wsFocus[workspace] = it.id }
+        hideMenu(); hideQuick(); dismissPopup(); hideTip()
+        for (t in tasks) if (workspaceOf(t) == workspace) park(t)
+        workspace = target
+        Prefs.activeWorkspace = target
+        for (t in tasks) if (workspaceOf(t) == target) unpark(t)
+        layoutNow()
+        val wanted = wsFocus[target]?.let { id -> tasks.firstOrNull { it.id == id } }
+            ?: tasks.firstOrNull { workspaceOf(it) == target }
+        if (wanted != null) ShellClient.request("focus", wanted.id)
+        svc.scheduleRefresh(80)
+    }
+
+    fun moveToWorkspace(n: Int, follow: Boolean) {
+        val t = focusedTask() ?: return
+        val target = n.coerceIn(1, wsCount)
+        val from = workspaceOf(t)
+        if (target == from) return
+        wsOrder[from]?.remove(t.id)
+        wsOf[t.id] = target
+        wsOrder.getOrPut(target) { ArrayList() }.add(t.id)
+        Prefs.setWorkspace(t.pkg, target)
+        park(t)
+        if (follow) switchWorkspace(target) else { layoutNow(); svc.scheduleRefresh(60) }
+    }
+
+    fun cycleLayout(back: Boolean = false) {
+        val next = LayoutKind.next(LayoutKind.of(Prefs.wsLayout(workspace)), back)
+        Prefs.setWsLayout(workspace, next.ordinal)
+        layoutNow()
+        toast("Layout: ${next.label}")
+    }
+
+    fun toggleFloating(t: Task? = null) {
+        val w = t ?: focusedTask() ?: return
+        if (w.id in floating) {
+            floating.remove(w.id)
+            savedFloat[w.id] = Rect(w.bounds)
+            layoutNow()
+        } else {
+            floating.add(w.id)
+            place(w, fit(Prefs.bounds(w.pkg) ?: defaultBounds()))
+        }
+        toast(if (w.id in floating) "Floating window" else "Tiled window")
+    }
+
+    fun focusDir(dx: Int, dy: Int) {
+        val cur = focusedTask() ?: return
+        val next = neighbour(cur, dx, dy) ?: return
+        ShellClient.request("focus", next.id)
+        svc.scheduleRefresh(60)
+    }
+
+    fun swapDir(dx: Int, dy: Int) {
+        val cur = focusedTask() ?: return
+        val other = neighbour(cur, dx, dy) ?: return
+        val ids = wsOrder[workspace] ?: return
+        val i = ids.indexOf(cur.id)
+        val j = ids.indexOf(other.id)
+        if (i < 0 || j < 0) return
+        ids[i] = other.id
+        ids[j] = cur.id
+        layoutNow()
+    }
+
+    /** The closest window in a direction, measured from window centres. */
+    private fun neighbour(from: Task, dx: Int, dy: Int): Task? {
+        val cx = from.bounds.centerX().toLong()
+        val cy = from.bounds.centerY().toLong()
+        return tasks.asSequence()
+            .filter { it.id != from.id && it.visible && it.id !in minimized && workspaceOf(it) == workspace }
+            .map { t ->
+                val x = t.bounds.centerX().toLong() - cx
+                val y = t.bounds.centerY().toLong() - cy
+                Triple(t, if (dx != 0) x * dx else y * dy, if (dx != 0) kotlin.math.abs(y) else kotlin.math.abs(x))
+            }
+            .filter { it.second > 0 }
+            .minWithOrNull(compareBy({ it.second + it.third / 2 }, { it.third }))
+            ?.first
+    }
+
+    fun setTiling(on: Boolean) {
+        tilingEnabled = on
+        Prefs.tiling = on
+        if (on) { floating.clear(); requestLayout() }
+    }
+
+    /** Adopt new windows into workspaces and forget the dead ones. Called from [refresh]. */
+    private fun syncWorkspaces() {
+        val ids = tasks.map { it.id }.toSet()
+        wsOrder.values.forEach { it.retainAll(ids) }
+        wsOf.keys.retainAll(ids)
+        floating.retainAll(ids)
+        savedFloat.keys.retainAll(ids)
+        for (t in tasks) {
+            if (t.id in wsOf) continue
+            val remembered = Prefs.workspaceOf(t.pkg).takeIf { it in 1..wsCount }
+            val ws = if (t.id in minimized && remembered != null) remembered else workspace
+            wsOf[t.id] = ws
+            wsOrder.getOrPut(ws) { ArrayList() }.add(t.id)
+        }
+        val added = ids - knownWs
+        val removed = knownWs - ids
+        knownWs = ids
+        if (added.isNotEmpty() || removed.isNotEmpty()) requestLayout()
+    }
+
+    /** Coalesce layout requests: one pass after a burst of window changes. */
+    private fun requestLayout() {
+        if (!tilingEnabled || layoutPending) return
+        layoutPending = true
+        ui.postDelayed({ layoutPending = false; layoutNow() }, 80)
+    }
+
+    private fun layoutNow() {
+        if (!tilingEnabled) return
+        val kind = LayoutKind.of(Prefs.wsLayout(workspace))
+        if (kind == LayoutKind.Floating) return
+        val ids = wsOrder[workspace] ?: return
+        val list = ids.mapNotNull { id -> tasks.firstOrNull { it.id == id } }
+            .filter { it.id !in minimized && it.id !in floating && it.visible && it.id != fullscreenId }
+        if (list.isEmpty()) return
+        val frames = LayoutEngine.layout(
+            kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
+            list.size, ratio = 0.5f, masterCount = 1, gap = dp(6),
+        )
+        list.forEachIndexed { i, t ->
+            val f = frames.getOrNull(i) ?: return@forEachIndexed
+            // The tile includes the title bar that Decor draws above the app's own rectangle.
+            val body = Rect(f.left, f.top + decor.barH, f.right, f.bottom)
+            if (t.bounds != body) ShellClient.request("resize", t.id, *rectArgs(body))
+        }
+        svc.scheduleRefresh(120)
+    }
+
+    private fun park(t: Task) {
+        if (t.id in minimized) return
+        minimized[t.id] = Rect(t.bounds)
+        val y = screen.height() + dp(200)
+        ShellClient.request("resize", t.id, t.bounds.left, y, t.bounds.right, y + t.bounds.height())
+    }
+
+    private fun unpark(t: Task) {
+        val r = minimized.remove(t.id) ?: return
+        ShellClient.request("resize", t.id, *rectArgs(if (t.id in floating) fit(r) else r))
+    }
     /** Minimized windows are parked below the screen edge; this remembers where they came from. */
     private val minimized = HashMap<Int, Rect>()
     private val normalized = HashSet<Int>()
@@ -469,11 +656,21 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) { toast("No voice assistant on this phone") }
             Keymap.QUICK -> toggleQuick()
-            Keymap.SNAP_LEFT -> t?.let { snap(it, true) }
-            Keymap.SNAP_RIGHT -> t?.let { snap(it, false) }
-            Keymap.SNAP_UP -> t?.let { toggleMaximize(it) }
-            Keymap.SNAP_DOWN -> t?.let { minimize(it) }
-            Keymap.APP_SLOT -> launchIndex(b.arg)
+            Keymap.FOCUS_LEFT -> focusDir(-1, 0)
+            Keymap.FOCUS_RIGHT -> focusDir(1, 0)
+            Keymap.FOCUS_UP -> focusDir(0, -1)
+            Keymap.FOCUS_DOWN -> focusDir(0, 1)
+            Keymap.MOVE_LEFT -> swapDir(-1, 0)
+            Keymap.MOVE_RIGHT -> swapDir(1, 0)
+            Keymap.MOVE_UP -> swapDir(0, -1)
+            Keymap.MOVE_DOWN -> swapDir(0, 1)
+            Keymap.WORKSPACE -> switchWorkspace(b.arg)
+            Keymap.MOVE_WORKSPACE -> moveToWorkspace(b.arg, follow = !b.alt)
+            Keymap.WORKSPACE_NEXT -> switchWorkspace(if (workspace >= wsCount) 1 else workspace + 1)
+            Keymap.WORKSPACE_PREV -> switchWorkspace(if (workspace <= 1) wsCount else workspace - 1)
+            Keymap.LAYOUT -> cycleLayout()
+            Keymap.LAYOUT_BACK -> cycleLayout(back = true)
+            Keymap.FLOAT -> toggleFloating()
         }
     }
 
@@ -697,6 +894,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 }
                 tasks = mine.sortedBy { order.indexOf(it.id) }
                 tasks.forEach(::adopt)
+                syncWorkspaces()
+                if (!wsSettled && tasks.isNotEmpty()) {
+                    // First sighting after a desk (re)start: only the active workspace stays on screen.
+                    wsSettled = true
+                    for (t in tasks) if (workspaceOf(t) != workspace) park(t)
+                    for (t in tasks) if (workspaceOf(t) == workspace) unpark(t)
+                    layoutNow()
+                }
             }
             decor.update(
                 tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }
@@ -878,9 +1083,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun activate(t: Task) {
+        if (workspaceOf(t) != workspace) switchWorkspace(workspaceOf(t))
         minimized.remove(t.id)?.let { ShellClient.request("resize", t.id, *rectArgs(fit(it))) }
         ShellClient.request("focus", t.id)
         svc.scheduleRefresh(60)
+        requestLayout()
     }
 
     fun minimize(t: Task) {
@@ -893,6 +1100,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             ShellClient.request("resize", t.id, b.left, y, b.right, y + b.height())
             tasks.firstOrNull { it.id != t.id && it.id !in minimized && it.visible }?.let { ShellClient.request("focus", it.id) }
             svc.scheduleRefresh(60)
+            requestLayout()
         }
     }
 
