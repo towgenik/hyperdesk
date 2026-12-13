@@ -78,6 +78,16 @@ object Prefs {
         get() = sp.getString("themeName", Themes.DEFAULT) ?: Themes.DEFAULT
         set(v) = sp.edit().putString("themeName", v).apply()
 
+    /** Bar background: 0 clear, 1 glassy, 2 opaque. */
+    var barBackground: Int
+        get() = sp.getInt("barBackground", 0)
+        set(v) = sp.edit().putInt("barBackground", v).apply()
+
+    /** Window gaps between tiles. */
+    var gaps: Boolean
+        get() = sp.getBoolean("gaps", true)
+        set(v) = sp.edit().putBoolean("gaps", v).apply()
+
     /** Tiling window manager on the monitor. */
     var tiling: Boolean
         get() = sp.getBoolean("tiling", true)

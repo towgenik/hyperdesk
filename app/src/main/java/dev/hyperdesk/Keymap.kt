@@ -38,6 +38,8 @@ object Keymap {
     const val MAXIMIZE = "maximize"
     const val FULLSCREEN = "fullscreen"
     const val TOGGLE_BAR = "toggle-bar"
+    const val TOGGLE_GAPS = "toggle-gaps"
+    const val FULLSCREEN_DESK = "fullscreen-desk"
     const val NOTIFICATIONS = "notifications"
     const val CLEAR_NOTIFICATIONS = "clear-notifications"
     const val DISMISS_NOTIFICATION = "dismiss-notification"
@@ -124,6 +126,8 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_SLASH, SCALE_UP, "Interface size up"))
         add(KeyBinding(KeyEvent.KEYCODE_SLASH, SCALE_DOWN, "Interface size down", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SPACE, TOGGLE_BAR, "Toggle the top bar", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_DEL, TOGGLE_GAPS, "Toggle window gaps", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_F, FULLSCREEN_DESK, "Full screen desktop", ctrl = true, alt = true))
 
         // ---- capture ----
         add(KeyBinding(KeyEvent.KEYCODE_S, SCREENSHOT, "Screenshot", shift = true))

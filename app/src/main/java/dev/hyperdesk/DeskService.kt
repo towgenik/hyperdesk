@@ -220,6 +220,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
                 d.helpOpen -> { d.hideHelp(); return true }
                 d.menuOpen || d.appsOpen -> { d.hideMenu(); return true }
                 d.quickOpen -> { d.hideQuick(); return true }
+                d.themeOpen -> { d.hideThemePicker(); return true }
             }
         }
 

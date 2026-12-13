@@ -272,8 +272,14 @@ fun HoverBox(
 
 @Composable
 fun TaskbarContent(desk: Desk) {
-    // Omarchy's bar has no background of its own: the themed wallpaper shows through.
-    Row(Modifier.fillMaxSize().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    // Omarchy's bar is clear by default: the themed wallpaper shows through. It can also be
+    // glassy or opaque, cycled from the menu.
+    val bg = when (desk.barBackground) {
+        2 -> C.bar
+        1 -> C.bar.copy(alpha = 0.65f)
+        else -> Color.Transparent
+    }
+    Row(Modifier.fillMaxSize().background(bg).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         // Left: the menu and the workspaces, then the running apps (our stand-in for the dock).
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             HoverBox(Modifier.size(30.dp, 28.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
@@ -871,11 +877,36 @@ private fun MediaButton(modifier: Modifier, icon: Icon, onClick: () -> Unit) {
     ) { Glyph(icon, C.text, 16.dp) }
 }
 
+/** The theme chooser as a desktop overlay, opened by Super+Ctrl+T or the menu. */
+@Composable
+fun ThemePickerContent(desk: Desk) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label("Theme", 16.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
+            Label("${Themes.all.size} Omarchy themes + Dynamic", 12.sp, C.dim)
+        }
+        Spacer(Modifier.height(14.dp))
+        Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+            ThemePicker(C.theme.id) { id ->
+                C.applyTo(id, desk.svc)
+                desk.decor.reloadWallpaper()
+                desk.hideThemePicker()
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- keymap help
 
 /** The Super+K overlay: every desktop shortcut, straight from the keymap table. */
 @Composable
 fun HelpContent(onClose: () -> Unit = {}) {
+    var query by remember { mutableStateOf("") }
+    val rows = Keymap.bindings.filter {
+        query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) ||
+            Keymap.label(it).contains(query.trim(), ignoreCase = true)
+    }
     val shape = RoundedCornerShape(16.dp)
     Column(
         Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp)
@@ -887,12 +918,27 @@ fun HelpContent(onClose: () -> Unit = {}) {
             Label("Keyboard shortcuts", 16.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
             Label("Super = the Windows/Meta key · Esc closes", 12.sp, C.dim)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(C.field).padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Glyph(Icon.Search, C.dim, 13.dp)
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Label("Search shortcuts", 12.sp, C.dim)
+                BasicTextField(
+                    query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
+                    textStyle = TextStyle(color = C.text, fontSize = 12.sp), cursorBrush = SolidColor(C.accent),
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Keymap.bindings.forEach { b ->
+            rows.forEach { b ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.width(220.dp)) { Label(Keymap.label(b), 12.sp, C.text, FontWeight.Medium) }
                     Label(b.title, 13.sp, C.dim)

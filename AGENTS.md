@@ -98,3 +98,61 @@ real multi-display behaviour need a physical phone.
 - Keep compatibility with both HyperOS 3 / Android 16 and HyperOS 4 / Android 17 (the Android 17 path
   uses a virtual display; see `Bridge.kt`).
 - Version name/code are derived from git tags (`docs/RELEASE.md`); never hardcode them.
+
+## Work log (newest first)
+
+Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
+still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
+
+### 2026-12-14 - Omarchy shell parity
+
+Done and pushed on `experimental`:
+
+- **Top bar**: the bar moved from the bottom to the top (`barH` 40dp, transparent, no tray buttons).
+  Left: menu glyph + workspace numbers; centre: clock (opens quick settings); right: helper state + gear.
+  `deskArea` starts below the bar; `workArea` below the bar plus the window title strip.
+- **Menu**: `Super+Space` opens a compact sectioned menu (`MenuContent`), `Super+Alt+Space` the apps grid
+  (`StartMenuContent`). Both are centred overlays (Omarchy's `Menu.qml` centres the card). Selection state
+  lives in `Desk` (`menuIndex`, `menuQuery`, `menuMove`, `menuRun`, `updateMenuQuery`) and the
+  accessibility service consumes arrows/Enter, because keys may target another display than the overlay.
+  `Esc` closes menu/apps/help/quick/theme picker from any display.
+- **Themes**: `Themes.kt` holds all 24 Omarchy themes generated from `themes/<id>/colors.toml`, plus
+  `Dynamic` from Android's Material You palettes. Default is `white` (the lightest). `C` reads the active
+  theme; Settings → Look shows a swatch grid; `Super+Ctrl+T` opens the desktop theme picker overlay.
+  The wallpaper derives from the theme (`Wallpaper.render`), the four old presets are gone.
+  Regenerate with `python3 scripts/gen-themes.py <path-to-omarchy-checkout>/themes > app/src/main/java/dev/hyperdesk/Themes.kt`.
+- **Look**: dwindle is the default layout (Hyprland's), gaps are 5 inner / 10 outer (toggle with
+  `Super+Shift+Backspace`), 2px accent border on the focused window, no window shadows, rounding 0.
+- **Gestures**: touchpad 3-finger left/right = workspace, down = menu, up = apps grid; 4-finger
+  left/right = move window, down = fullscreen.
+- **Bar background** can be clear (default), glassy or opaque (menu → Bar background).
+
+Verified in the emulator (see below): menu open/Enter/Escape, dwindle with 1-4 windows, gaps toggle,
+theme switching (4 themes), theme picker open/close, workspace switch, apps grid.
+
+Still open (Omarchy has them, we do not): the auto-hiding dock, window groups (tabs), scratchpad and Quake
+console, OSD popups, clipboard manager, per-widget bar rearrangement, image pickers, bar position dragging.
+
+### Testing the desktop on the emulator
+
+The desk only runs on a non-default display, so use scrcpy's virtual display:
+
+```bash
+~/Android/Sdk/emulator/emulator -avd hyperdesk_phone -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect &
+ANDROID_SERIAL=emulator-5556 scripts/start-helper.sh
+scrcpy -s emulator-5556 --new-display=1920x1080/180 --no-audio -N --record=/tmp/out.mp4 --no-cleanup &
+# screenshot the virtual display:
+adb shell dumpsys SurfaceFlinger --display-id   # find the "scrcpy" display id
+adb shell screencap -d <id> -p /sdcard/s.png && adb pull /sdcard/s.png
+```
+
+- **Real key events**: `adb shell input` is injected *below* the accessibility filter and never reaches
+  `onKeyEvent`. Use `scripts/emu-chord.sh META K` instead: it registers a uinput keyboard, so the keys go
+  through the whole input pipeline. Kernel key names are `KEY_LEFTMETA`, `KEY_ESC`, `KEY_ENTER`, ...
+- **Desk actions without keys**: `adb shell "content call --uri content://dev.hyperdesk.helper --method debug --arg 'ws 2'"`
+  (quote the whole command; `ws`, `theme <id>`, `open <pkg>`, `tiling 1`, `state`, `focus 1 0`, `swap 0 1`,
+  `float`, `ratio 100`, ...). `state` dumps the window-manager state to logcat under `HyperDesk`.
+- After reinstalling the APK, restart the accessibility service (toggle the secure setting) and restart the
+  helper (`scripts/start-helper.sh`); a restarted app loses its helper binder otherwise.
+- `adb screencap` on the phone display does not capture Compose content; use `uiautomator dump` for the
+  phone UI and the virtual display for the desk.

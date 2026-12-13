@@ -372,7 +372,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (list.isEmpty()) return emptyList()
         val frames = LayoutEngine.layout(
             kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
-            list.size, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1, gap = dp(5), outerGap = dp(10),
+            list.size, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1,
+            gap = if (gapsEnabled) dp(5) else 0, outerGap = if (gapsEnabled) dp(10) else 0,
         )
         return list.mapIndexedNotNull { i, t ->
             frames.getOrNull(i)?.let { f ->
@@ -675,9 +676,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Next workspace", "Super+Tab") { switchWorkspace(if (workspace >= wsCount) 1 else workspace + 1) },
         MenuRow("Move window to next workspace", "Super+Shift+2") { moveToWorkspace(if (workspace >= wsCount) 1 else workspace + 1, follow = false) },
         MenuRow("Appearance", header = true),
-        MenuRow("Theme: ${C.theme.name}", "Super+Ctrl+T") { cycleTheme() },
+        MenuRow("Theme: ${C.theme.name}", "Super+Ctrl+T") { showThemePicker() },
         MenuRow("Wallpaper", "Super+Ctrl+W") { cycleWallpaper() },
+        MenuRow("Bar background", "clear / glassy / opaque") { cycleBarBackground() },
         MenuRow(if (barHidden) "Show the bar" else "Hide the bar", "Super+Shift+Space") { toggleBar() },
+        MenuRow(if (gapsEnabled) "Turn window gaps off" else "Turn window gaps on", "Super+Shift+Backspace") { toggleGaps() },
+        MenuRow(if (fullscreenDesk) "Leave full screen desktop" else "Full screen desktop", "Super+Ctrl+Alt+F") { toggleFullscreenDesk() },
         MenuRow("Setup", header = true),
         MenuRow("HyperDesk settings", "Super+,") { launch(ctx.packageName) },
         MenuRow("Setup guide") {
@@ -753,6 +757,47 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     private var barHidden = false
+    private val themeWin = OverlayWindow(this, focusable = true, onOutside = { hideThemePicker() }) { ThemePickerContent(this) }
+    var themeOpen by mutableStateOf(false)
+        private set
+
+    fun toggleThemePicker() = if (themeOpen) hideThemePicker() else showThemePicker()
+
+    fun showThemePicker() {
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        themeWin.show(dp(640), minOf(dp(760), deskArea.height() - dp(40)), Gravity.CENTER, 0, 0)
+        themeOpen = true
+    }
+
+    fun hideThemePicker() {
+        themeWin.hide()
+        themeOpen = false
+    }
+    private var fullscreenDesk = false
+
+    // Bar and gap appearance, toggled from the menu (Omarchy's Appearance entries).
+    var barBackground by mutableStateOf(Prefs.barBackground)
+        private set
+    var gapsEnabled by mutableStateOf(Prefs.gaps)
+        private set
+
+    fun cycleBarBackground() {
+        barBackground = (barBackground + 1) % 3
+        Prefs.barBackground = barBackground
+    }
+
+    fun toggleGaps() {
+        gapsEnabled = !gapsEnabled
+        Prefs.gaps = gapsEnabled
+        layoutNow()
+    }
+
+    /** Omarchy's "full screen desktop": hide the bar and drop the window gaps (and back). */
+    fun toggleFullscreenDesk() {
+        fullscreenDesk = !fullscreenDesk
+        if (barHidden != fullscreenDesk) toggleBar()
+        if (gapsEnabled == fullscreenDesk) toggleGaps()
+    }
 
     fun toggleBar() {
         barHidden = !barHidden
@@ -809,7 +854,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.NOTIFICATIONS -> toggleQuick()
             Keymap.CLEAR_NOTIFICATIONS -> Notifs.clear()
             Keymap.DISMISS_NOTIFICATION -> Notifs.list.firstOrNull()?.let { Notifs.dismiss(it) }
-            Keymap.THEME -> cycleTheme()
+            Keymap.THEME -> toggleThemePicker()
             Keymap.WALLPAPER -> cycleWallpaper()
             Keymap.SCALE_UP -> stepScale(1)
             Keymap.SCALE_DOWN -> stepScale(-1)
@@ -837,6 +882,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.LAYOUT -> cycleLayout()
             Keymap.LAYOUT_BACK -> cycleLayout(back = true)
             Keymap.FLOAT -> toggleFloating()
+            Keymap.TOGGLE_GAPS -> toggleGaps()
+            Keymap.FULLSCREEN_DESK -> toggleFullscreenDesk()
         }
     }
 

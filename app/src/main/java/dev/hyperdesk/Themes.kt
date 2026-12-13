@@ -37,7 +37,7 @@ data class Theme(
  */
 object Themes {
     const val DYNAMIC = "dynamic"
-    const val DEFAULT = "tokyo-night"
+    const val DEFAULT = "white"
 
     val all: List<Theme> = listOf(
         Theme(
@@ -56,9 +56,9 @@ object Themes {
         ),
         Theme(
             "catppuccin-latte", "Catppuccin Latte", dark = false,
-            bg = 0xFFEFF1F5L, bar = 0xFFE3E4E8L, surface = 0xFFDCE0E8L, card = 0xFFDCE0E8L,
-            code = 0xFFD7D8DCL, field = 0x55CCD0DAL, hover = 0x144C4F69L, active = 0x284C4F69L,
-            stroke = 0x264C4F69L, tip = 0xFFDCE0E8L, preview = 0xFFD7D8DCL, accent = 0xFF1E66F5L,
+            bg = 0xFFEFF1F5L, bar = 0xFFE3E4E8L, surface = 0xFFE9ECF1L, card = 0xFFE9ECF1L,
+            code = 0xFFE3E4E8L, field = 0x55CCD0DAL, hover = 0x144C4F69L, active = 0x284C4F69L,
+            stroke = 0x264C4F69L, tip = 0xFFE9ECF1L, preview = 0xFFE3E4E8L, accent = 0xFF1E66F5L,
             text = 0xFF4C4F69L, dim = 0xFF9CA0B0L, danger = 0xFFD20F39L, ok = 0xFF40A02BL,
         ),
         Theme(
@@ -77,9 +77,9 @@ object Themes {
         ),
         Theme(
             "flexoki-light", "Flexoki Light", dark = false,
-            bg = 0xFFFFFCF0L, bar = 0xFFF2EFE4L, surface = 0xFFE6E4D9L, card = 0xFFE6E4D9L,
-            code = 0xFFE5E2D8L, field = 0x55CECDC3L, hover = 0x14100F0FL, active = 0x28100F0FL,
-            stroke = 0x26100F0FL, tip = 0xFFE6E4D9L, preview = 0xFFE5E2D8L, accent = 0xFF205EA6L,
+            bg = 0xFFFFFCF0L, bar = 0xFFF2EFE4L, surface = 0xFFF8F5E9L, card = 0xFFF8F5E9L,
+            code = 0xFFF2EFE4L, field = 0x55CECDC3L, hover = 0x14100F0FL, active = 0x28100F0FL,
+            stroke = 0x26100F0FL, tip = 0xFFF8F5E9L, preview = 0xFFF2EFE4L, accent = 0xFF205EA6L,
             text = 0xFF100F0FL, dim = 0xFF878580L, danger = 0xFFD14D41L, ok = 0xFF879A39L,
         ),
         Theme(
@@ -126,9 +126,9 @@ object Themes {
         ),
         Theme(
             "lupine", "Lupine", dark = false,
-            bg = 0xFFFAFAFAL, bar = 0xFFECECECL, surface = 0xFFF5F5F5L, card = 0xFFF5F5F5L,
-            code = 0xFFDEDEDEL, field = 0x55D0D0D0L, hover = 0x14212121L, active = 0x28212121L,
-            stroke = 0x26212121L, tip = 0xFFF5F5F5L, preview = 0xFFDEDEDEL, accent = 0xFF3264EBL,
+            bg = 0xFFFAFAFAL, bar = 0xFFECECECL, surface = 0xFFF8F8F8L, card = 0xFFF8F8F8L,
+            code = 0xFFECECECL, field = 0x55D0D0D0L, hover = 0x14212121L, active = 0x28212121L,
+            stroke = 0x26212121L, tip = 0xFFF8F8F8L, preview = 0xFFECECECL, accent = 0xFF3264EBL,
             text = 0xFF212121L, dim = 0xFF757575L, danger = 0xFFC900C4L, ok = 0xFF4A2FD0L,
         ),
         Theme(
@@ -168,9 +168,9 @@ object Themes {
         ),
         Theme(
             "rose-pine", "Rose Pine", dark = false,
-            bg = 0xFFFAF4EDL, bar = 0xFFEDE7E1L, surface = 0xFFF2E9E1L, card = 0xFFF2E9E1L,
-            code = 0xFFE1DBD5L, field = 0x55DFDAD9L, hover = 0x14575279L, active = 0x28575279L,
-            stroke = 0x26575279L, tip = 0xFFF2E9E1L, preview = 0xFFE1DBD5L, accent = 0xFF56949FL,
+            bg = 0xFFFAF4EDL, bar = 0xFFEDE7E1L, surface = 0xFFF8F1E9L, card = 0xFFF8F1E9L,
+            code = 0xFFEEE8E1L, field = 0x55DFDAD9L, hover = 0x14575279L, active = 0x28575279L,
+            stroke = 0x26575279L, tip = 0xFFF8F1E9L, preview = 0xFFEEE8E1L, accent = 0xFF56949FL,
             text = 0xFF575279L, dim = 0xFF9893A5L, danger = 0xFFB4637AL, ok = 0xFF286983L,
         ),
         Theme(
@@ -203,9 +203,9 @@ object Themes {
         ),
         Theme(
             "white", "White", dark = false,
-            bg = 0xFFFFFFFFL, bar = 0xFFF5F5F5L, surface = 0xFFC0C0C0L, card = 0xFFC0C0C0L,
-            code = 0xFFE8E8E8L, field = 0x55C0C0C0L, hover = 0x14000000L, active = 0x28000000L,
-            stroke = 0x26000000L, tip = 0xFFC0C0C0L, preview = 0xFFE8E8E8L, accent = 0xFF6E6E6EL,
+            bg = 0xFFFFFFFFL, bar = 0xFFF5F5F5L, surface = 0xFFECECECL, card = 0xFFECECECL,
+            code = 0xFFF4F4F4L, field = 0x55C0C0C0L, hover = 0x14000000L, active = 0x28000000L,
+            stroke = 0x26000000L, tip = 0xFFECECECL, preview = 0xFFF4F4F4L, accent = 0xFF6E6E6EL,
             text = 0xFF000000L, dim = 0xFFC0C0C0L, danger = 0xFF2A2A2AL, ok = 0xFF3A3A3AL,
         ),
     )
