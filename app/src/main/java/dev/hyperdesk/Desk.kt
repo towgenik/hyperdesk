@@ -603,6 +603,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun showMenu() {
         dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        menuQuery = ""
+        menuIndex = 0
+        menuIndex = menuSelectable().firstOrNull() ?: 0
         menuWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, 0, 0)
         menuOpen = true
     }
@@ -620,6 +623,40 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         appsWin.hide()
         menuOpen = false
         appsOpen = false
+    }
+
+    // Menu state lives here, not in the Compose overlay: keys can arrive on another display,
+    // where only this service's filter sees them.
+    var menuIndex by mutableStateOf(0)
+        private set
+    var menuQuery by mutableStateOf("")
+        private set
+
+    fun menuRows(): List<MenuRow> {
+        val rows = menuEntries()
+        if (menuQuery.isBlank()) return rows
+        return rows.filter { !it.header && it.label.contains(menuQuery.trim(), ignoreCase = true) }
+    }
+
+    private fun menuSelectable(): List<Int> = menuRows().indices.filter { !menuRows()[it].header }
+
+    fun menuMove(dir: Int) {
+        val sel = menuSelectable()
+        if (sel.isEmpty()) return
+        val at = sel.indexOf(menuIndex).let { if (it < 0) 0 else it }
+        menuIndex = sel[(at + dir).mod(sel.size)]
+    }
+
+    fun menuRun() {
+        val row = menuRows().getOrNull(menuIndex) ?: return
+        if (row.header) return
+        hideMenu()
+        row.action?.invoke()
+    }
+
+    fun updateMenuQuery(q: String) {
+        menuQuery = q
+        menuIndex = menuSelectable().firstOrNull() ?: 0
     }
 
     /** The Omarchy-style menu: sections of actions, all reachable without a mouse. */

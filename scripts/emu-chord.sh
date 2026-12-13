@@ -24,7 +24,7 @@ for k in keys: events += ev(k, 1)
 for k in reversed(keys): events += ev(k, 0)
 print(json.dumps({"id": 1, "command": "register", "name": "Test Uinput Keyboard", "vid": 6353, "pid": 11330, "bus": "usb",
                   "configuration": [{"type": "UI_SET_EVBIT", "data": ["EV_KEY"]},
-                                    {"type": "UI_SET_KEYBIT", "data": ["KEY_LEFTMETA", "KEY_LEFTALT", "KEY_LEFTSHIFT", "KEY_LEFTCTRL", "KEY_SPACE", "KEY_K", "KEY_TAB", "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_1", "KEY_2", "KEY_3", "KEY_T", "KEY_L", "KEY_Q", "KEY_W", "KEY_M", "KEY_F", "KEY_S", "KEY_A", "KEY_COMMA", "KEY_ESC", "KEY_MINUS", "KEY_EQUAL"]}]}))
+                                    {"type": "UI_SET_KEYBIT", "data": ["KEY_LEFTMETA", "KEY_LEFTALT", "KEY_LEFTSHIFT", "KEY_LEFTCTRL", "KEY_SPACE", "KEY_K", "KEY_TAB", "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_1", "KEY_2", "KEY_3", "KEY_T", "KEY_L", "KEY_Q", "KEY_W", "KEY_M", "KEY_F", "KEY_S", "KEY_A", "KEY_COMMA", "KEY_ENTER", "KEY_BACKSPACE", "KEY_ESC", "KEY_MINUS", "KEY_EQUAL"]}]}))
 print(json.dumps({"id": 1, "command": "delay", "duration": 500}))
 print(json.dumps({"id": 1, "command": "inject", "events": events}))
 print(json.dumps({"id": 1, "command": "delay", "duration": 200}))

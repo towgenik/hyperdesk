@@ -206,6 +206,14 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             if (down) d.switchCancel()
             return true
         }
+        // The menu takes the arrow keys and Enter, wherever the key came from.
+        if (d.menuOpen && down && !event.isMetaPressed && !event.isAltPressed) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { d.menuMove(1); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { d.menuMove(-1); return true }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.menuRun(); return true }
+            }
+        }
         // Escape closes an open HyperDesk surface first, wherever the key came from.
         if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
             when {
