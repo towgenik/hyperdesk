@@ -737,14 +737,10 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
             c.clipRect(area)
             for (j in i + 1 until wins.size) c.clipOutRect(wins[j].rect)
             f.set(w.rect)
-            c.save()
-            c.clipOutRect(w.rect)
-            c.drawRect(f, shadow)
-            c.restore()
             if (!w.noTitle) painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top)
             f.inset(d / 2, d / 2)
             // The focused window wears the accent border; the rest stay quiet.
-            border.color = (if (w.top) C.accent.copy(alpha = 0.7f) else C.stroke).toArgb()
+            border.color = (if (w.top) C.accent else C.stroke).toArgb()
             c.drawRect(f, border)
             c.restore()
         }
@@ -753,7 +749,6 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
         proxy?.let { p ->
             val layered = alphaP < 0.995f
             if (layered) c.saveLayerAlpha(p.left - 80 * d, p.top - 80 * d, p.right + 80 * d, p.bottom + 100 * d, (alphaP * 255).toInt())
-            c.drawRect(p, lift)
             val top = p.top + barH
             c.drawRect(p.left, top, p.right, p.bottom, body)
             val s = shot
