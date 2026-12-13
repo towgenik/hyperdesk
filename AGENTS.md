@@ -25,6 +25,8 @@ Read `README.md` (features and how it works), `ROADMAP.md` (what is verified on 
   `scripts/pr-slice.sh pr/<topic> <commit>...` (add `--pr` to push and open a draft PR). See
   `docs/WORKFLOW.md` for stacked PRs and cleanup.
 - Add user-visible changes under `## [Unreleased]` in `CHANGELOG.md` (Keep a Changelog style).
+- `AGENTS.md` is agent tooling that lives on `experimental` only: never include it in a PR slice (the slicing
+  script refuses it). Keep its commits separate from code changes.
 - Never force-push a shared branch, and never rewrite `main` or `experimental` history that has been pushed.
 
 ## Build and run

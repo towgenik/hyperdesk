@@ -68,6 +68,15 @@ revs=$(slice_commits)
 first=$(printf '%s\n' "$revs" | head -n 1)
 last=$(printf '%s\n' "$revs" | tail -n 1)
 
+# AGENTS.md is agent tooling for the experimental branch; PRs carry only real changes.
+agents_md=""
+for c in $revs; do
+    if git diff-tree --no-commit-id --name-only -r "$c" | grep -qx 'AGENTS.md'; then
+        agents_md="$agents_md $c"
+    fi
+done
+[ -z "$agents_md" ] || die "the slice includes AGENTS.md (commits:$agents_md); it stays on experimental only. Slice a range without it."
+
 root=$(git rev-parse --show-toplevel)
 slug=$(printf '%s' "$branch" | sed 's|^pr/||; s|/|-|g')
 wt=$(dirname "$root")/$(basename "$root")-pr/$slug

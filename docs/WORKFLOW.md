@@ -35,6 +35,13 @@ A slice can only be as clean as the commits it is made of. While working on `exp
 
 Nothing is committed directly on `main`.
 
+### Experimental-only files
+
+Some things belong to the working branch and never to a PR: `AGENTS.md` (instructions for coding agents) is
+the first. `scripts/pr-slice.sh` refuses a slice that touches it, so keep such commits separate from the code
+they come with. The workflow scripts and this document are normal candidates for a tooling PR if the
+maintainer wants them; `AGENTS.md` is not.
+
 ## Sending a slice as a PR
 
 ```sh
