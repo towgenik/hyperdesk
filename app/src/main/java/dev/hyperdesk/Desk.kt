@@ -78,6 +78,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "tiling" -> setTiling(a.getOrNull(1) != "0")
             "open" -> a.getOrNull(1)?.let(::launch)
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
+            "theme" -> { C.applyTo(a.getOrNull(1) ?: Themes.DEFAULT, svc); decor.reloadWallpaper() }
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "state" -> android.util.Log.i(
@@ -683,19 +684,18 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun cycleTheme() {
-        val next = (Prefs.theme + 1) % 3
-        Prefs.theme = next
-        C.apply(svc)
+        val ids = Themes.all.map { it.id } + Themes.DYNAMIC
+        val next = ids[(ids.indexOf(C.theme.id) + 1).mod(ids.size)]
+        C.applyTo(next, svc)
         decor.reloadWallpaper()
-        toast(listOf("Theme: follow the phone", "Theme: light", "Theme: dark")[next])
+        toast("Theme: ${C.theme.name}")
     }
 
     fun cycleWallpaper() {
-        val n = Wallpaper.names.size
-        val next = if (Prefs.wallpaper == -1) 0 else (Prefs.wallpaper + 1) % n
-        Prefs.wallpaper = next
+        if (!Wallpaper.photo.exists()) { toast("Pick a photo in Settings"); return }
+        Prefs.wallpaper = if (Prefs.wallpaper == -1) 0 else -1
         decor.reloadWallpaper()
-        toast("Wallpaper: ${Wallpaper.names[next]}")
+        toast(if (Prefs.wallpaper == -1) "Wallpaper: your photo" else "Wallpaper: the theme")
     }
 
     fun stepScale(dir: Int) {

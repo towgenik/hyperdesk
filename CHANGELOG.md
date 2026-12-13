@@ -7,12 +7,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 
 ## [Unreleased]
 
-### Added
-- Light theme. Settings → Look has System / Light / Dark; the default follows the phone. Everything HyperDesk
-  draws follows it: the settings and setup screens, the desktop (taskbar, start menu, quick settings, menus,
-  notifications, window frames), the wallpapers (each preset has a near-white version) and the touchpad.
-
 ### Changed
+- The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,
+  Nord, Everforest, Kanagawa, Rose Pine, Matte Black, ...) plus **Dynamic**, which takes its palette from
+  Android's Material You colours. Settings → Look shows them as swatches. The old light/dark switch, accent
+  picker and wallpaper presets are gone; the wallpaper now follows the theme.
 - Keyboard shortcuts now follow Omarchy's grammar: `Super` is the desktop key, `Super+K` shows the full map,
   `Super+Space` opens the menu, `Super+Q/W` closes a window, `Super+M` minimizes, `Super+F` goes full screen,
   `Super+Alt+F` maximizes, `Super+comma` opens notifications, `Super+Ctrl+T` cycles the theme,

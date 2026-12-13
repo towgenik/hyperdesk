@@ -644,15 +644,15 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); setShadowLayer(30 * d, 0f, 10 * d, 0x8C000000.toInt()) }
     private val lift = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); setShadowLayer(48 * d, 0f, 18 * d, 0xB3000000.toInt()) }
     private val border = Paint().apply { color = 0x2EFFFFFF; style = Paint.Style.STROKE; strokeWidth = d }
-    private val ghostFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (Prefs.accent and 0x00FFFFFF) or 0x24000000 }
-    private val ghostLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Prefs.accent; style = Paint.Style.STROKE; strokeWidth = 2 * d }
+    private val ghostFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (C.accent.toArgb() and 0x00FFFFFF) or 0x24000000 }
+    private val ghostLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.accent.toArgb(); style = Paint.Style.STROKE; strokeWidth = 2 * d }
     private val bmp = Paint(Paint.FILTER_BITMAP_FLAG)
     private val sizeText = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = 13 * d; textAlign = Paint.Align.CENTER }
     private val f = RectF()
 
     fun reloadWallpaper() {
-        ghostFill.color = (Prefs.accent and 0x00FFFFFF) or 0x24000000
-        ghostLine.color = Prefs.accent
+        ghostFill.color = (C.accent.toArgb() and 0x00FFFFFF) or 0x24000000
+        ghostLine.color = C.accent.toArgb()
         wallpaper = Wallpaper.render(area.width(), area.height(), Prefs.wallpaper)
         invalidate()
     }
@@ -790,7 +790,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
 
 /** Dark, low-contrast desktop backgrounds built from soft glows. */
 object Wallpaper {
-    val names = listOf("Ember", "Aurora", "Graphite", "Dusk")
+    val names = listOf("Theme")
 
     val photo: java.io.File get() = java.io.File(Prefs.files, "wallpaper.jpg")
 
@@ -827,14 +827,12 @@ object Wallpaper {
             p.shader = android.graphics.RadialGradient(sw * cx, sh * cy, sw * r, color, color and 0x00FFFFFF, android.graphics.Shader.TileMode.CLAMP)
             c.drawRect(0f, 0f, sw.toFloat(), sh.toFloat(), p)
         }
-        // Each preset has a near-white version for the light theme: same hues, a fraction of the ink.
-        fun pick(dark: Long, light: Long) = (if (C.dark) dark else light).toInt()
-        when (preset) {
-            1 -> { base(pick(0xFF06131A, 0xFFF2FBFA), pick(0xFF04070C, 0xFFF4F7FF)); glow(0.2f, 0.9f, 0.55f, pick(0x5914B8A6, 0x2E14B8A6)); glow(0.85f, 0.1f, 0.5f, pick(0x663B82F6, 0x333B82F6)); glow(0.55f, 0.5f, 0.35f, pick(0x2610B981, 0x1F10B981)) }
-            2 -> { base(pick(0xFF16181C, 0xFFFFFFFF), pick(0xFF0A0B0D, 0xFFF5F6F8)); glow(0.3f, 0.2f, 0.6f, pick(0x33FFFFFF, 0x0F000000)); glow(0.8f, 0.9f, 0.5f, pick(0x1FFF6900, 0x24FF6900)) }
-            3 -> { base(pick(0xFF140B1E, 0xFFFBF7FF), pick(0xFF06040A, 0xFFF9F3FF)); glow(0.15f, 0.15f, 0.5f, pick(0x66A855F7, 0x33A855F7)); glow(0.9f, 0.85f, 0.55f, pick(0x59EC4899, 0x33EC4899)); glow(0.5f, 0.6f, 0.35f, pick(0x263B82F6, 0x1F3B82F6)) }
-            else -> { base(pick(0xFF0B1020, 0xFFFFFBF6), pick(0xFF05060A, 0xFFF2F6FF)); glow(0.22f, 0.95f, 0.55f, pick(0x59FF6900, 0x2EFF6900)); glow(0.85f, 0.05f, 0.5f, pick(0x664A3AFF, 0x334A3AFF)); glow(0.55f, 0.55f, 0.4f, pick(0x26147A8C, 0x1F147A8C)) }
-        }
+        // The desktop background follows the theme: its base colour, with the accent as a soft glow.
+        fun tint(color: Int, alpha: Int) = (alpha shl 24) or (color and 0x00FFFFFF)
+        base(C.bg.toArgb(), C.code.toArgb())
+        glow(0.2f, 0.9f, 0.55f, tint(C.accent.toArgb(), 0x2E))
+        glow(0.85f, 0.1f, 0.5f, tint(C.ok.toArgb(), 0x1F))
+        glow(0.55f, 0.5f, 0.4f, tint(C.accent.toArgb(), 0x14))
         return Bitmap.createScaledBitmap(small, w, h, true)
     }
 }

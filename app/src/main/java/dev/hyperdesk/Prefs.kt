@@ -72,14 +72,11 @@ object Prefs {
         get() = sp.getBoolean("onboarded", false)
         set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
-    var accent: Int
-        get() = sp.getInt("accent", 0xFFFF6900.toInt())
-        set(v) = sp.edit().putInt("accent", v).apply()
 
-    /** UI theme: 0 = follow the system, 1 = light, 2 = dark. */
-    var theme: Int
-        get() = sp.getInt("theme", 0)
-        set(v) = sp.edit().putInt("theme", v).apply()
+    /** The chosen desktop theme: an Omarchy theme id, or "dynamic" for the OS palette. */
+    var themeName: String
+        get() = sp.getString("themeName", Themes.DEFAULT) ?: Themes.DEFAULT
+        set(v) = sp.edit().putString("themeName", v).apply()
 
     /** Tiling window manager on the monitor. */
     var tiling: Boolean

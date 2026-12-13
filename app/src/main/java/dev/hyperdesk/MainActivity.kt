@@ -190,10 +190,9 @@ class MainActivity : ComponentActivity() {
         var autoMouse by remember { mutableStateOf(Prefs.autoMouse) }
         var panelOff by remember { mutableStateOf(Prefs.panelOff) }
         var wallpaper by remember { mutableStateOf(Prefs.wallpaper) }
-        var theme by remember { mutableStateOf(Prefs.theme) }
+        var themeId by remember { mutableStateOf(Prefs.themeName) }
         var tiling by remember { mutableStateOf(Prefs.tiling) }
         var scale by remember { mutableStateOf(Prefs.scale) }
-        var accent by remember { mutableStateOf(Prefs.accent) }
         var taskbarLeft by remember { mutableStateOf(Prefs.taskbarLeft) }
         var dockDnd by remember { mutableStateOf(Prefs.dockDnd) }
         var photoVersion by remember { mutableStateOf(0) }
@@ -301,32 +300,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Card("Wallpaper") {
-                    val previews = remember(C.dark) { Wallpaper.names.indices.map { Wallpaper.render(480, 200, it).asImageBitmap() } }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Wallpaper.names.forEachIndexed { i, name ->
-                            val sel = wallpaper == i
-                            val shape = RoundedCornerShape(12.dp)
-                            Column(
-                                Modifier.weight(1f).mouseClick {
-                                    wallpaper = i
-                                    Prefs.wallpaper = i
-                                    DeskService.instance?.desk?.decor?.reloadWallpaper()
-                                },
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                Image(
-                                    previews[i], name,
-                                    Modifier.fillMaxWidth().aspectRatio(2.4f).clip(shape).border(2.dp, if (sel) C.accent else C.stroke, shape),
-                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                                )
-                                Label(name, 12.sp, if (sel) C.text else C.dim, if (sel) FontWeight.Medium else FontWeight.Normal)
-                            }
-                        }
-                    }
-                }
-
                 Card("Display") {
                     Label("Interface size on the monitor", 15.sp, C.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -361,17 +334,12 @@ class MainActivity : ComponentActivity() {
 
                 Card("Look") {
                     Label("Theme", 15.sp, C.text)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("System" to 0, "Light" to 1, "Dark" to 2).forEach { (name, mode) ->
-                            Pill(name, accent = theme == mode) {
-                                theme = mode
-                                Prefs.theme = mode
-                                C.apply(this@MainActivity)
-                                applySystemBars()
-                                // The wallpapers have a light and a dark version; the desktop caches its bitmap.
-                                DeskService.instance?.desk?.decor?.reloadWallpaper()
-                            }
-                        }
+                    ThemePicker(themeId) { id ->
+                        themeId = id
+                        C.applyTo(id, this@MainActivity)
+                        applySystemBars()
+                        // The desktop background follows the theme; it caches its bitmap.
+                        DeskService.instance?.desk?.decor?.reloadWallpaper()
                     }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val shape = RoundedCornerShape(12.dp)
@@ -385,21 +353,6 @@ class MainActivity : ComponentActivity() {
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Label("Use your own picture as the wallpaper", 15.sp, C.text, maxLines = 2)
                             Pill(if (photoPreview != null) "Choose another photo" else "Choose a photo") { pickPhoto.launch("image/*") }
-                        }
-                    }
-                    Label("Accent colour", 15.sp, C.text)
-                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        C.accents.forEach { a ->
-                            val sel = accent == a
-                            Box(
-                                Modifier.size(34.dp).clip(CircleShape).background(Color(a)).border(3.dp, if (sel) Color.White else Color.Transparent, CircleShape)
-                                    .mouseClick {
-                                        accent = a
-                                        Prefs.accent = a
-                                        C.apply(this@MainActivity)
-                                        DeskService.instance?.desk?.decor?.reloadWallpaper()
-                                    },
-                            )
                         }
                     }
                     Toggle("Taskbar on the left", "Start button and apps at the left edge instead of the middle.", taskbarLeft) {

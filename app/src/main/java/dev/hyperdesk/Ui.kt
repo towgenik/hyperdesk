@@ -34,6 +34,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -102,58 +103,50 @@ import java.util.Date
 import java.util.Locale
 
 object C {
-    /** True while the dark palette is in use. Snapshot state, so Compose redraws when it flips. */
-    var dark by mutableStateOf(true)
+    /** The active theme. Snapshot state, so Compose redraws when it changes. */
+    var theme by mutableStateOf(Themes.all.first { it.id == Themes.DEFAULT })
         private set
 
-    fun useDark(v: Boolean) { if (dark != v) dark = v }
-
-    /** Follow [Prefs.theme], falling back to the system's night mode. Call once at startup and on changes. */
-    fun apply(ctx: Context) {
-        useDark(
-            when (Prefs.theme) {
-                1 -> false
-                2 -> true
-                else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-            },
-        )
-        accent = Color(Prefs.accent)
-    }
-
-    private fun pick(d: Color, l: Color) = if (dark) d else l
-
-    /** App background. */
-    val bg get() = pick(Color(0xFF0D0F12), Color(0xFFFFFFFF))
-    val bar get() = pick(Color(0xFF14161A), Color(0xFFFFFFFF))
-    val surface get() = pick(Color(0xFF1B1E24), Color(0xFFFFFFFF))
-    val card get() = pick(Color(0xFF16191E), Color(0xFFFFFFFF))
-    /** Code blocks, pairing boxes and other sunken panels. */
-    val code get() = pick(Color(0xFF0B0C0E), Color(0xFFF4F5F7))
-    val field get() = pick(Color(0x14FFFFFF), Color(0xFFF1F3F5))
-    val hover get() = pick(Color(0x1AFFFFFF), Color(0x0F000000))
-    val active get() = pick(Color(0x29FFFFFF), Color(0x1A000000))
-    val stroke get() = pick(Color(0x24FFFFFF), Color(0x1F000000))
-    /** Tooltips and other floating hints. */
-    val tip get() = pick(Color(0xFF23262D), Color(0xFFFFFFFF))
-    /** Background behind window thumbnails and screenshots. */
-    val preview get() = pick(Color(0xFF0E1013), Color(0xFFF1F3F5))
-    var accent by mutableStateOf(Color(0xFFFF6900))
-        private set
+    val dark: Boolean get() = theme.dark
+    val accent: Color get() = Color(theme.accent)
     /** Text colour that reads on top of [accent]. */
     val onAccent: Color get() = if (accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f) Color.Black else Color.White
-    val accents = listOf(0xFFFF6900, 0xFF3B82F6, 0xFF22C55E, 0xFFA855F7, 0xFFEC4899, 0xFF14B8A6, 0xFFEAB308).map { it.toInt() }
-    val text get() = pick(Color(0xFFF2F3F5), Color(0xFF111318))
-    val dim get() = pick(Color(0xFF9AA0A6), Color(0xFF6B7280))
-    val danger get() = pick(Color(0xFFFF7A7A), Color(0xFFD32F2F))
-    val ok get() = pick(Color(0xFF4ADE80), Color(0xFF16A34A))
+
+    /** App background. */
+    val bg get() = Color(theme.bg)
+    val bar get() = Color(theme.bar)
+    val surface get() = Color(theme.surface)
+    val card get() = Color(theme.card)
+    /** Code blocks, pairing boxes and other sunken panels. */
+    val code get() = Color(theme.code)
+    val field get() = Color(theme.field)
+    val hover get() = Color(theme.hover)
+    val active get() = Color(theme.active)
+    val stroke get() = Color(theme.stroke)
+    /** Tooltips and other floating hints. */
+    val tip get() = Color(theme.tip)
+    /** Background behind window thumbnails and screenshots. */
+    val preview get() = Color(theme.preview)
+    val text get() = Color(theme.text)
+    val dim get() = Color(theme.dim)
+    val danger get() = Color(theme.danger)
+    val ok get() = Color(theme.ok)
+
+    /** Read the chosen theme (Settings → Look, or Super+Ctrl+T). */
+    fun apply(ctx: Context) { theme = Themes.byId(Prefs.themeName, ctx) }
+
+    fun applyTo(id: String, ctx: Context) {
+        Prefs.themeName = id
+        theme = Themes.byId(id, ctx)
+    }
 }
 
 @Composable
 fun DeskTheme(content: @Composable () -> Unit) {
+    val ctx = LocalContext.current
     val systemDark = isSystemInDarkTheme()
-    val dark = when (Prefs.theme) { 1 -> false; 2 -> true; else -> systemDark }
-    // Written before the content reads the palette, so a theme switch takes effect in the same frame.
-    remember(dark) { C.useDark(dark) }
+    // "Dynamic" follows the OS palette, so re-apply when the system's night mode changes.
+    remember(systemDark) { C.apply(ctx) }
     content()
 }
 
@@ -869,6 +862,39 @@ fun HelpContent(onClose: () -> Unit = {}) {
                     Box(Modifier.width(220.dp)) { Label(Keymap.label(b), 12.sp, C.text, FontWeight.Medium) }
                     Label(b.title, 13.sp, C.dim)
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- theme picker
+
+/** The theme chooser: every Omarchy theme plus Dynamic, as colour swatches. */
+@Composable
+fun ThemePicker(current: String, onPick: (String) -> Unit) {
+    val ctx = LocalContext.current
+    val themes = remember(C.dark) { Themes.pickerList(ctx) }
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        themes.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { th ->
+                    val sel = th.id == current
+                    val shape = RoundedCornerShape(10.dp)
+                    Column(
+                        Modifier.weight(1f).clip(shape).background(Color(th.bg))
+                            .border(if (sel) 2.dp else 1.dp, if (sel) C.accent else C.stroke, shape)
+                            .mouseClick { onPick(th.id) }.padding(8.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(th.accent)))
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(th.text)))
+                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(th.surface)))
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Label(th.name, 10.sp, Color(th.text), maxLines = 1)
+                    }
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
