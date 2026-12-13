@@ -360,6 +360,7 @@ object ShellServer {
             val wc = field(field(t, "configuration"), "windowConfiguration")
             val b = wc?.javaClass?.getMethod("getBounds")?.invoke(wc) as? Rect
             o.put("mode", wc?.javaClass?.getMethod("getWindowingMode")?.invoke(wc) ?: 0)
+            o.put("resizeable", field(t, "isResizeable") ?: true)
             if (b != null) o.put("bounds", JSONArray(listOf(b.left, b.top, b.right, b.bottom)))
             try {
                 val info = freeformInfo?.invoke(null, id)
