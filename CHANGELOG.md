@@ -18,6 +18,10 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   `Super+Alt+F` maximizes, `Super+comma` opens notifications, `Super+Ctrl+T` cycles the theme,
   `Super+Ctrl+W` cycles the wallpaper, `Super+-/=` resizes, `Super+D` starts the voice assistant and
   `Super+/` steps the interface size.
+- The monitor now has virtual workspaces and tiling: `Super+1…9` switches workspace, `Super+Shift+1…9` moves
+  the focused window, `Super+Tab` goes to the next one, `Super+arrows` moves focus, `Super+Shift+arrows`
+  swaps windows, `Super+L` cycles the tiling, grid, monocle and floating layouts, `Super+T` floats a window
+  and `Super+M` minimizes it. The taskbar shows the workspaces, and Settings → Display has a tiling switch.
 
 ## [0.1.1] - 2026-11-25
 

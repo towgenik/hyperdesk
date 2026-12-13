@@ -288,7 +288,9 @@ fun TaskbarContent(desk: Desk) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             HoverBox(Modifier.size(46.dp, 40.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(8.dp))
+            WorkspacePills(desk)
+            Spacer(Modifier.width(8.dp))
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
             }
@@ -316,6 +318,26 @@ fun TaskbarContent(desk: Desk) {
                 }
                 Clock()
             }
+        }
+    }
+}
+
+/** Omarchy-style workspace indicators: the number of each workspace, filled while it has windows. */
+@Composable
+private fun WorkspacePills(desk: Desk) {
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (i in 1..desk.wsCount) {
+            val active = i == desk.workspace
+            val occupied = desk.workspaceHasWindows(i)
+            val shape = RoundedCornerShape(6.dp)
+            Box(
+                Modifier.height(20.dp).width(if (active) 26.dp else 18.dp)
+                    .clip(shape)
+                    .background(if (active) C.accent else if (occupied) C.active else Color.Transparent)
+                    .border(1.dp, if (active) C.accent else C.stroke, shape)
+                    .mouseClick { desk.switchWorkspace(i) },
+                contentAlignment = Alignment.Center,
+            ) { Label("$i", 10.sp, if (active) C.onAccent else if (occupied) C.text else C.dim, FontWeight.Medium) }
         }
     }
 }

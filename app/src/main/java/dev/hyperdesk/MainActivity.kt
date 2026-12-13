@@ -191,6 +191,7 @@ class MainActivity : ComponentActivity() {
         var panelOff by remember { mutableStateOf(Prefs.panelOff) }
         var wallpaper by remember { mutableStateOf(Prefs.wallpaper) }
         var theme by remember { mutableStateOf(Prefs.theme) }
+        var tiling by remember { mutableStateOf(Prefs.tiling) }
         var scale by remember { mutableStateOf(Prefs.scale) }
         var accent by remember { mutableStateOf(Prefs.accent) }
         var taskbarLeft by remember { mutableStateOf(Prefs.taskbarLeft) }
@@ -338,6 +339,11 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Label("Larger sizes make text and controls bigger in every app on the monitor. Needs the window helper.", 13.sp, C.dim, maxLines = 3)
+                    Toggle("Tiling windows", "Arrange windows to fill the monitor instead of letting them overlap. Super+T floats one, Super+L cycles layouts.", tiling) {
+                        tiling = it
+                        Prefs.tiling = it
+                        DeskService.instance?.desk?.setTiling(it)
+                    }
                 }
 
                 Card("Phone as touchpad") {

@@ -48,11 +48,21 @@ object Keymap {
     const val RESIZE = "resize"
     const val SCREENSHOT = "screenshot"
     const val QUICK = "quick-settings"
-    const val SNAP_LEFT = "snap-left"
-    const val SNAP_RIGHT = "snap-right"
-    const val SNAP_UP = "snap-up"
-    const val SNAP_DOWN = "snap-down"
-    const val APP_SLOT = "app-slot"
+    const val FLOAT = "float"
+    const val LAYOUT = "layout"
+    const val LAYOUT_BACK = "layout-back"
+    const val WORKSPACE = "workspace"
+    const val MOVE_WORKSPACE = "move-workspace"
+    const val WORKSPACE_NEXT = "workspace-next"
+    const val WORKSPACE_PREV = "workspace-prev"
+    const val FOCUS_LEFT = "focus-left"
+    const val FOCUS_RIGHT = "focus-right"
+    const val FOCUS_UP = "focus-up"
+    const val FOCUS_DOWN = "focus-down"
+    const val MOVE_LEFT = "move-left"
+    const val MOVE_RIGHT = "move-right"
+    const val MOVE_UP = "move-up"
+    const val MOVE_DOWN = "move-down"
 
     private const val MINUS = KeyEvent.KEYCODE_MINUS
     private const val EQUALS = KeyEvent.KEYCODE_EQUALS
@@ -74,12 +84,25 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_F, MAXIMIZE, "Full width", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_D, VOICE, "Voice assistant"))
 
-        // ---- transitional bindings until tiling and workspaces land ----
-        add(KeyBinding(KeyEvent.KEYCODE_DPAD_LEFT, SNAP_LEFT, "Snap left"))
-        add(KeyBinding(KeyEvent.KEYCODE_DPAD_RIGHT, SNAP_RIGHT, "Snap right"))
-        add(KeyBinding(KeyEvent.KEYCODE_DPAD_UP, SNAP_UP, "Maximize"))
-        add(KeyBinding(KeyEvent.KEYCODE_DPAD_DOWN, SNAP_DOWN, "Minimize"))
-        for (i in 0 until 9) add(KeyBinding(KeyEvent.KEYCODE_1 + i, APP_SLOT, "Taskbar app ${i + 1}", arg = i))
+        // ---- windows, focus and workspaces (Omarchy's Super plane) ----
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_LEFT, FOCUS_LEFT, "Focus left"))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_RIGHT, FOCUS_RIGHT, "Focus right"))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_UP, FOCUS_UP, "Focus up"))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_DOWN, FOCUS_DOWN, "Focus down"))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_LEFT, MOVE_LEFT, "Swap left", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_RIGHT, MOVE_RIGHT, "Swap right", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_UP, MOVE_UP, "Swap up", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_DOWN, MOVE_DOWN, "Swap down", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_T, FLOAT, "Toggle floating"))
+        add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT, "Cycle layout"))
+        add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT_BACK, "Cycle layout back", alt = true))
+        add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_NEXT, "Next workspace"))
+        add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_PREV, "Previous workspace", shift = true))
+        for (i in 1..9) {
+            add(KeyBinding(KeyEvent.KEYCODE_0 + i, WORKSPACE, "Workspace $i", arg = i))
+            add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE, "Move to workspace $i", shift = true, arg = i))
+            add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE, "Move silently to workspace $i", shift = true, alt = true, arg = i))
+        }
 
         // ---- resizing (Omarchy: Super+-/= adjusts, Shift for height, Alt small, Ctrl big) ----
         for ((ctrl, alt, step) in listOf(Triple(false, false, 100), Triple(false, true, 25), Triple(true, false, 300))) {
