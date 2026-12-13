@@ -4,7 +4,13 @@
 #   scripts/build.sh --no-install  build only
 set -e
 cd "$(dirname "$0")/.."
-export JAVA_HOME=${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}
+# Use JAVA_HOME when set; otherwise find a JDK 17 (the version the Android Gradle plugin targets).
+if [ -z "${JAVA_HOME:-}" ]; then
+    for jdk in /opt/homebrew/opt/openjdk@17 /usr/local/opt/openjdk@17 /usr/lib/jvm/java-17-openjdk /usr/lib/jvm/java-17-openjdk-amd64; do
+        if [ -x "$jdk/bin/java" ]; then export JAVA_HOME=$jdk; break; fi
+    done
+fi
+if [ -n "${JAVA_HOME:-}" ]; then echo "Using JDK at $JAVA_HOME"; fi
 if ! log=$(./gradlew -q :app:assembleDebug 2>&1); then
     echo "$log" | grep -v "SDK XML\|SDK processing"
     exit 1
