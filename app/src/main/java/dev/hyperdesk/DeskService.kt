@@ -175,6 +175,8 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
     // ---- desktop keyboard shortcuts ----
 
     private var metaAlone = false
+    /** The key whose press the keymap consumed, so its release is consumed too. */
+    private var consumedKey = -1
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val d = desk ?: return false
@@ -205,29 +207,21 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             return true
         }
 
-        if (code == KeyEvent.KEYCODE_F11 || (event.isMetaPressed && code == KeyEvent.KEYCODE_F)) {
-            if (down && event.repeatCount == 0) {
-                if (d.fullscreenId != -1) d.exitFullscreen() else d.focusedTask()?.let { d.toggleFullscreen(it) }
-            }
-            return true
-        }
-
-        if (event.isMetaPressed) {
-            val action: (() -> Unit)? = when {
-                code == KeyEvent.KEYCODE_DPAD_LEFT -> ({ d.focusedTask()?.let { d.snap(it, true) } })
-                code == KeyEvent.KEYCODE_DPAD_RIGHT -> ({ d.focusedTask()?.let { d.snap(it, false) } })
-                code == KeyEvent.KEYCODE_DPAD_UP -> ({ d.focusedTask()?.let { d.toggleMaximize(it) } })
-                code == KeyEvent.KEYCODE_DPAD_DOWN -> ({ d.focusedTask()?.let { d.minimize(it) } })
-                code == KeyEvent.KEYCODE_D -> ({ d.showDesktop() })
-                code == KeyEvent.KEYCODE_S && event.isShiftPressed -> ({ d.screenshot() })
-                code == KeyEvent.KEYCODE_A -> ({ d.toggleQuick() })
-                code in KeyEvent.KEYCODE_1..KeyEvent.KEYCODE_9 -> ({ d.launchIndex(code - KeyEvent.KEYCODE_1) })
-                else -> null
-            }
-            if (action != null) {
-                if (down && event.repeatCount == 0) action()
+        // The desktop keymap, in the Omarchy grammar. Exact modifier matches only, so apps keep their keys.
+        if (down) {
+            val b = Keymap.match(event)
+            if (b != null) {
+                consumedKey = code
+                if (b.repeat || event.repeatCount == 0) d.runAction(b)
                 return true
             }
+            consumedKey = -1
+            return false
+        }
+        // Consume the release of a key we took, so the app never sees a lone release.
+        if (code == consumedKey) {
+            consumedKey = -1
+            return true
         }
         if (event.isAltPressed && code == KeyEvent.KEYCODE_F4) {
             if (down && event.repeatCount == 0) d.focusedTask()?.let { d.close(it) }

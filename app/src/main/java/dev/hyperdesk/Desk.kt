@@ -326,6 +326,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun showMenu() {
         // Cheap safety net in case an install was missed (the menu updates in place when the list arrives).
         Apps.load(svc)
+        hideHelp()
         dismissPopup()
         hideQuick()
         if (taskbarLeft) startMenu.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.BOTTOM or Gravity.LEFT, dp(12), barH + dp(12))
@@ -379,6 +380,101 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun switchCancel() {
         switcherWin.hide()
         switcher = emptyList()
+    }
+
+    // ---- keymap actions ----
+
+    // The help overlay: the whole Omarchy-style map, on screen.
+    private val helpWin = OverlayWindow(this, focusable = true, onOutside = { hideHelp() }) { HelpContent { hideHelp() } }
+    var helpOpen by mutableStateOf(false)
+        private set
+
+    fun toggleHelp() = if (helpOpen) hideHelp() else showHelp()
+
+    fun showHelp() {
+        hideMenu(); hideQuick(); dismissPopup()
+        helpWin.show(dp(640), minOf(dp(780), deskArea.height() - dp(40)), Gravity.CENTER, 0, 0)
+        helpOpen = true
+    }
+
+    fun hideHelp() {
+        helpWin.hide()
+        helpOpen = false
+    }
+
+    private var barHidden = false
+
+    fun toggleBar() {
+        barHidden = !barHidden
+        if (barHidden) taskbar.hide() else showTaskbar()
+    }
+
+    fun cycleTheme() {
+        val next = (Prefs.theme + 1) % 3
+        Prefs.theme = next
+        C.apply(svc)
+        decor.reloadWallpaper()
+        toast(listOf("Theme: follow the phone", "Theme: light", "Theme: dark")[next])
+    }
+
+    fun cycleWallpaper() {
+        val n = Wallpaper.names.size
+        val next = if (Prefs.wallpaper == -1) 0 else (Prefs.wallpaper + 1) % n
+        Prefs.wallpaper = next
+        decor.reloadWallpaper()
+        toast("Wallpaper: ${Wallpaper.names[next]}")
+    }
+
+    fun stepScale(dir: Int) {
+        val steps = listOf(85, 100, 115, 130, 150)
+        val i = steps.indexOf(Prefs.scale).let { if (it < 0) 1 else it }
+        val next = steps[(i + dir).coerceIn(0, steps.size - 1)]
+        if (next == Prefs.scale) return
+        Prefs.scale = next
+        toast("Interface size: $next%")
+        applyScale()
+    }
+
+    fun resizeFocused(dx: Int, dy: Int) {
+        val t = focusedTask() ?: return
+        val b = t.bounds
+        val r = Rect(b.left, b.top, (b.right + dx).coerceAtLeast(b.left + dp(220)), (b.bottom + dy).coerceAtLeast(b.top + dp(160)))
+        ShellClient.request("resize", t.id, *rectArgs(r))
+        svc.scheduleRefresh(40)
+    }
+
+    /** Runs one keymap binding. Every action here is also reachable with a mouse. */
+    fun runAction(b: KeyBinding) {
+        val t = focusedTask()
+        when (b.action) {
+            Keymap.MENU, Keymap.APPS -> toggleMenu()
+            Keymap.SYSTEM_MENU -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
+            Keymap.LOCK -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
+            Keymap.HELP -> toggleHelp()
+            Keymap.CLOSE -> t?.let { close(it) }
+            Keymap.MINIMIZE -> t?.let { minimize(it) }
+            Keymap.MAXIMIZE -> t?.let { toggleMaximize(it) }
+            Keymap.FULLSCREEN -> if (fullscreenId != -1) exitFullscreen() else t?.let { toggleFullscreen(it) }
+            Keymap.TOGGLE_BAR -> toggleBar()
+            Keymap.NOTIFICATIONS -> toggleQuick()
+            Keymap.CLEAR_NOTIFICATIONS -> Notifs.clear()
+            Keymap.DISMISS_NOTIFICATION -> Notifs.list.firstOrNull()?.let { Notifs.dismiss(it) }
+            Keymap.THEME -> cycleTheme()
+            Keymap.WALLPAPER -> cycleWallpaper()
+            Keymap.SCALE_UP -> stepScale(1)
+            Keymap.SCALE_DOWN -> stepScale(-1)
+            Keymap.RESIZE -> resizeFocused(b.dx, b.dy)
+            Keymap.SCREENSHOT -> screenshot()
+            Keymap.VOICE -> try {
+                svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) { toast("No voice assistant on this phone") }
+            Keymap.QUICK -> toggleQuick()
+            Keymap.SNAP_LEFT -> t?.let { snap(it, true) }
+            Keymap.SNAP_RIGHT -> t?.let { snap(it, false) }
+            Keymap.SNAP_UP -> t?.let { toggleMaximize(it) }
+            Keymap.SNAP_DOWN -> t?.let { minimize(it) }
+            Keymap.APP_SLOT -> launchIndex(b.arg)
+        }
     }
 
     // ---- quick settings, toast, tooltip ----
@@ -449,7 +545,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun toggleQuick() = if (quickOpen) hideQuick() else {
-        dismissPopup(); hideMenu()
+        dismissPopup(); hideMenu(); hideHelp()
         quickWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.RIGHT, dp(12), barH + dp(12))
         quickOpen = true
     }

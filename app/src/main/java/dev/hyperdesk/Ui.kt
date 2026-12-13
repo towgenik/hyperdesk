@@ -33,6 +33,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
@@ -818,4 +819,35 @@ private fun MediaButton(modifier: Modifier, icon: Icon, onClick: () -> Unit) {
         modifier.clip(RoundedCornerShape(14.dp)).background(bg).hoverable(src).mouseClick(onClick = onClick).padding(vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Glyph(icon, C.text, 16.dp) }
+}
+
+// ---------------------------------------------------------------- keymap help
+
+/** The Super+K overlay: every desktop shortcut, straight from the keymap table. */
+@Composable
+fun HelpContent(onClose: () -> Unit = {}) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(
+        Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp)
+            .onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { onClose(); true } else false
+            },
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label("Keyboard shortcuts", 16.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
+            Label("Super = the Windows/Meta key · Esc closes", 12.sp, C.dim)
+        }
+        Spacer(Modifier.height(14.dp))
+        Column(
+            Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Keymap.bindings.forEach { b ->
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.width(220.dp)) { Label(Keymap.label(b), 12.sp, C.text, FontWeight.Medium) }
+                    Label(b.title, 13.sp, C.dim)
+                }
+            }
+        }
+    }
 }
