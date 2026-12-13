@@ -13,7 +13,7 @@ object Prefs {
         if (!::sp.isInitialized) {
             sp = ctx.applicationContext.getSharedPreferences("hyperdesk", Context.MODE_PRIVATE)
             files = ctx.applicationContext.filesDir
-            C.load()
+            C.apply(ctx)
         }
     }
 
@@ -75,6 +75,11 @@ object Prefs {
     var accent: Int
         get() = sp.getInt("accent", 0xFFFF6900.toInt())
         set(v) = sp.edit().putInt("accent", v).apply()
+
+    /** UI theme: 0 = follow the system, 1 = light, 2 = dark. */
+    var theme: Int
+        get() = sp.getInt("theme", 0)
+        set(v) = sp.edit().putInt("theme", v).apply()
 
     var taskbarLeft: Boolean
         get() = sp.getBoolean("taskbarLeft", false)

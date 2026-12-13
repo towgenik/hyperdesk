@@ -1,13 +1,16 @@
 package dev.hyperdesk
 
+import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.Configuration
 import android.os.BatteryManager
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
@@ -98,26 +101,60 @@ import java.util.Date
 import java.util.Locale
 
 object C {
-    val bar = Color(0xFF14161A)
-    val surface = Color(0xFF1B1E24)
-    val field = Color(0x14FFFFFF)
-    val hover = Color(0x1AFFFFFF)
-    val active = Color(0x29FFFFFF)
-    val stroke = Color(0x24FFFFFF)
+    /** True while the dark palette is in use. Snapshot state, so Compose redraws when it flips. */
+    var dark by mutableStateOf(true)
+        private set
+
+    fun useDark(v: Boolean) { if (dark != v) dark = v }
+
+    /** Follow [Prefs.theme], falling back to the system's night mode. Call once at startup and on changes. */
+    fun apply(ctx: Context) {
+        useDark(
+            when (Prefs.theme) {
+                1 -> false
+                2 -> true
+                else -> (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            },
+        )
+        accent = Color(Prefs.accent)
+    }
+
+    private fun pick(d: Color, l: Color) = if (dark) d else l
+
+    /** App background. */
+    val bg get() = pick(Color(0xFF0D0F12), Color(0xFFFFFFFF))
+    val bar get() = pick(Color(0xFF14161A), Color(0xFFFFFFFF))
+    val surface get() = pick(Color(0xFF1B1E24), Color(0xFFFFFFFF))
+    val card get() = pick(Color(0xFF16191E), Color(0xFFFFFFFF))
+    /** Code blocks, pairing boxes and other sunken panels. */
+    val code get() = pick(Color(0xFF0B0C0E), Color(0xFFF4F5F7))
+    val field get() = pick(Color(0x14FFFFFF), Color(0xFFF1F3F5))
+    val hover get() = pick(Color(0x1AFFFFFF), Color(0x0F000000))
+    val active get() = pick(Color(0x29FFFFFF), Color(0x1A000000))
+    val stroke get() = pick(Color(0x24FFFFFF), Color(0x1F000000))
+    /** Tooltips and other floating hints. */
+    val tip get() = pick(Color(0xFF23262D), Color(0xFFFFFFFF))
+    /** Background behind window thumbnails and screenshots. */
+    val preview get() = pick(Color(0xFF0E1013), Color(0xFFF1F3F5))
     var accent by mutableStateOf(Color(0xFFFF6900))
         private set
     /** Text colour that reads on top of [accent]. */
     val onAccent: Color get() = if (accent.red * 0.299f + accent.green * 0.587f + accent.blue * 0.114f > 0.6f) Color.Black else Color.White
     val accents = listOf(0xFFFF6900, 0xFF3B82F6, 0xFF22C55E, 0xFFA855F7, 0xFFEC4899, 0xFF14B8A6, 0xFFEAB308).map { it.toInt() }
-    fun load() { accent = Color(Prefs.accent) }
-    val text = Color(0xFFF2F3F5)
-    val dim = Color(0xFF9AA0A6)
-    val danger = Color(0xFFFF7A7A)
-    val ok = Color(0xFF4ADE80)
+    val text get() = pick(Color(0xFFF2F3F5), Color(0xFF111318))
+    val dim get() = pick(Color(0xFF9AA0A6), Color(0xFF6B7280))
+    val danger get() = pick(Color(0xFFFF7A7A), Color(0xFFD32F2F))
+    val ok get() = pick(Color(0xFF4ADE80), Color(0xFF16A34A))
 }
 
 @Composable
-fun DeskTheme(content: @Composable () -> Unit) = content()
+fun DeskTheme(content: @Composable () -> Unit) {
+    val systemDark = isSystemInDarkTheme()
+    val dark = when (Prefs.theme) { 1 -> false; 2 -> true; else -> systemDark }
+    // Written before the content reads the palette, so a theme switch takes effect in the same frame.
+    remember(dark) { C.useDark(dark) }
+    content()
+}
 
 /** Panels fade and rise into place from [origin] when they are shown. */
 @Composable
@@ -242,7 +279,7 @@ fun HoverBox(
 @Composable
 fun TaskbarContent(desk: Desk) {
     Box(Modifier.fillMaxSize().background(C.bar)) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x1FFFFFFF)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(C.stroke))
         // Start button and apps sit in the middle of the screen; the tray stays on the right.
         Row(
             Modifier.fillMaxSize().padding(horizontal = 8.dp),
@@ -505,7 +542,7 @@ fun SwitcherContent(desk: Desk) {
                     Modifier.width(236.dp).clip(cell).background(if (sel) C.active else Color.Transparent).border(2.dp, ring, cell).padding(10.dp),
                 ) {
                     Box(
-                        Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF0E1013)),
+                        Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(8.dp)).background(C.preview),
                         contentAlignment = Alignment.Center,
                     ) {
                         val p = desk.previews[t.id]
@@ -554,7 +591,7 @@ fun ToastContent(text: String) {
 fun TipContent(text: String, preview: androidx.compose.ui.graphics.ImageBitmap? = null) {
     val shape = RoundedCornerShape(if (preview != null) 12.dp else 8.dp)
     Appear {
-        Column(Modifier.clip(shape).background(Color(0xFF23262D)).border(1.dp, C.stroke, shape).padding(if (preview != null) 8.dp else 0.dp)) {
+        Column(Modifier.clip(shape).background(C.tip).border(1.dp, C.stroke, shape).padding(if (preview != null) 8.dp else 0.dp)) {
             if (preview != null) {
                 Image(
                     preview, null, Modifier.size(240.dp, 140.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black),

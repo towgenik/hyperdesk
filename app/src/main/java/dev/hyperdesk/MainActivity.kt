@@ -8,6 +8,7 @@ import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Display
+import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -151,6 +152,17 @@ class MainActivity : ComponentActivity() {
         if (!Prefs.paired) Adb.probe(this)
         showGuide = !Prefs.onboarded || intent.getBooleanExtra("guide", false)
         setContent { DeskTheme { if (showGuide) SetupGuide() else SettingsScreen() } }
+        applySystemBars()
+    }
+
+    /** Status and navigation bar icons must contrast with the app background. */
+    private fun applySystemBars() {
+        val light = !C.dark
+        window.insetsController?.setSystemBarsAppearance(
+            (if (light) WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS else 0) or
+                (if (light) WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS else 0),
+            WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS,
+        )
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -178,6 +190,7 @@ class MainActivity : ComponentActivity() {
         var autoMouse by remember { mutableStateOf(Prefs.autoMouse) }
         var panelOff by remember { mutableStateOf(Prefs.panelOff) }
         var wallpaper by remember { mutableStateOf(Prefs.wallpaper) }
+        var theme by remember { mutableStateOf(Prefs.theme) }
         var scale by remember { mutableStateOf(Prefs.scale) }
         var accent by remember { mutableStateOf(Prefs.accent) }
         var taskbarLeft by remember { mutableStateOf(Prefs.taskbarLeft) }
@@ -207,7 +220,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Adb.pairingPort) { if (Adb.pairingPort > 0) { port = Adb.pairingPort.toString(); showPair = true } }
         LaunchedEffect(Adb.status) { if (Adb.status.startsWith("Not paired")) showPair = true }
 
-        Box(Modifier.fillMaxSize().background(Color(0xFF0D0F12)).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
                 Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
@@ -254,7 +267,7 @@ class MainActivity : ComponentActivity() {
                     if (Adb.status.isNotEmpty() && !helper) Label(Adb.status, 13.sp, C.accent, maxLines = 4)
                     if (!helper && (showPair || Adb.pairingPort > 0)) {
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(Color(0xFF0B0C0E)).padding(14.dp),
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.code).padding(14.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Label("Pair once", 14.sp, C.text, FontWeight.Medium)
@@ -341,6 +354,17 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Card("Look") {
+                    Label("Theme", 15.sp, C.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        listOf("System" to 0, "Light" to 1, "Dark" to 2).forEach { (name, mode) ->
+                            Pill(name, accent = theme == mode) {
+                                theme = mode
+                                Prefs.theme = mode
+                                C.apply(this@MainActivity)
+                                applySystemBars()
+                            }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         val shape = RoundedCornerShape(12.dp)
                         Box(Modifier.width(150.dp).aspectRatio(2.4f).clip(shape).background(C.field).border(2.dp, if (wallpaper == -1) C.accent else C.stroke, shape)
@@ -364,7 +388,7 @@ class MainActivity : ComponentActivity() {
                                     .mouseClick {
                                         accent = a
                                         Prefs.accent = a
-                                        C.load()
+                                        C.apply(this@MainActivity)
                                         DeskService.instance?.desk?.decor?.reloadWallpaper()
                                     },
                             )
@@ -468,7 +492,7 @@ class MainActivity : ComponentActivity() {
         // Pairing succeeded (here or from the notification): move on to the last step by itself.
         LaunchedEffect(paired) { if (paired && step == 2) step = 3 }
 
-        Box(Modifier.fillMaxSize().background(Color(0xFF0D0F12)).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
+        Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(22.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     titles.indices.forEach { i ->
@@ -625,7 +649,7 @@ class MainActivity : ComponentActivity() {
     private fun GuideCard(content: @Composable () -> Unit) {
         val shape = RoundedCornerShape(16.dp)
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(Color(0xFF16191E)).border(1.dp, C.stroke, shape).padding(16.dp),
+            Modifier.fillMaxWidth().clip(shape).background(C.card).border(1.dp, C.stroke, shape).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) { content() }
     }
@@ -660,7 +684,7 @@ class MainActivity : ComponentActivity() {
     private fun Card(title: String, content: @Composable () -> Unit) {
         val shape = RoundedCornerShape(18.dp)
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(Color(0xFF16191E)).border(1.dp, C.stroke, shape).padding(18.dp),
+            Modifier.fillMaxWidth().clip(shape).background(C.card).border(1.dp, C.stroke, shape).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Label(title.uppercase(), 11.sp, C.dim, FontWeight.SemiBold)
@@ -713,7 +737,7 @@ class MainActivity : ComponentActivity() {
         SelectionContainer {
             androidx.compose.foundation.text.BasicText(
                 text,
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xFF0B0C0E)).padding(12.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.code).padding(12.dp),
                 TextStyle(color = C.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
             )
         }
