@@ -491,63 +491,62 @@ target except for the settings/touchpad.
 
 ## 12. Input (Omarchy parity)
 
-Omarchy's philosophy: everything is keyboard-driven, `Super` is the desktop modifier, and the modifier
-combinations form *planes* with one job each. HyperDesk copies the planes and the bindings, and adapts the
-ones that only make sense on Linux.
+This section is verified against Omarchy's actual bindings (`default/hypr/bindings/*.lua`, `keyboard.lua`) and
+its manual, not from memory. Omarchy is Hyprland-based: every hotkey sits on a modifier *plane* with one job,
+and adding `Alt` is always a variant of the same thing, never something unrelated.
 
 ### 12.1 The planes
 
 | Plane | Omarchy job | HyperDesk job |
 | --- | --- | --- |
-| `Super + key` | The system: windows, workspaces, layouts, menus | The same |
-| `Super + Shift + key` | Apps | The same (app launch intents) |
+| `Super + key` | The system: windows, workspaces, layouts, core menus | The same |
+| `Super + Shift + key` | Apps | The same (launch intents) |
 | `Super + Ctrl + key` | Panels and system menus | The same |
 | `Super + Ctrl + Alt + key` | Quick actions and notices | The same |
-| `Alt + key` | Variant of the same thing, never unrelated | The same |
-| `Shift + arrows/Tab` | Move or reverse instead of opening an app | The same |
+| `Alt + key` | A variant of the same thing | The same |
+| `Shift + arrows/Tab` | Move or reverse instead of opening | The same |
 | `Ctrl`, `Alt` alone | Apps keep them | Apps keep them |
 
-Legend for the tables: **ported** = same keys, same intent, implemented now · **adapted** = same intent through
-an Android mechanism · **deferred** = needs tiling, workspaces, groups, clipboard or multi-display · **n/a** =
-no Android equivalent.
+Legend: **ported** = same key, same intent, implemented · **adapted** = same intent, Android mechanism ·
+**deferred** = needs tiling, workspaces, groups, clipboard or multi-display · **n/a** = no Android equivalent.
 
 ### 12.2 Menus and help
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Space` | Omarchy menu | Root menu | ported |
 | `Super+Alt+Space` | Apps grid | Apps grid | ported |
 | `Super+Escape` | System menu | Android power dialog (`GLOBAL_ACTION_POWER_DIALOG`) | adapted |
 | `Super+Ctrl+L` | Lock computer | Lock screen (`GLOBAL_ACTION_LOCK_SCREEN`) | adapted |
-| `Super+K` | All hotkeys on screen | Keymap overlay | ported |
-| `Super+I` / `Super+Shift+I` | Input language | IME picker | adapted |
-| `Super+D` | Agent dialogue | Voice command intent (`ACTION_VOICE_COMMAND`) | adapted |
-| `Super+Alt+K`, `Super+Ctrl+K` | Tmux/Herdr keys | - | n/a |
+| `Super+K` | Show all hotkeys | Keymap overlay | ported |
+| `Super+I` / `Super+Shift+I` | Input language / back | IME picker | adapted |
+| `Super+D` | Agent dialogue (voice) | Voice command intent (`ACTION_VOICE_COMMAND`) | adapted |
+| `Super+Alt+K`, `Super+Ctrl+K` | Tmux / Herdr keys | - | n/a |
 
 ### 12.3 Windows and focus
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Q`, `Super+W` | Close window | Close focused window | ported |
 | `Ctrl+Alt+Del` | Close all windows | Close all managed windows (confirm) | adapted |
 | `Super+M` | Minimize to dock | Minimize | ported |
 | `Super+T` | Toggle tiling/floating | Toggle floating | deferred |
 | `Super+J` | Toggle split direction | - | deferred |
-| `Super+O` | Pop out: sticky and floating | Sticky floating window | deferred |
+| `Super+O` | Pop out: float and pin | Sticky floating window | deferred |
 | `Super+F` | Full screen | Fullscreen | ported |
 | `Super+Alt+F` | Full width (bar stays) | Maximize | ported |
 | `Super+Ctrl+F` | Full screen inside window | Maximize within the desk area | adapted |
-| `Super+Arrow` | Focus in direction | Focus in direction | deferred (needs focus model; today the arrows snap) |
+| `Super+Arrow` | Focus in direction | Focus in direction | deferred (today the arrows snap) |
 | `Super+Shift+Arrow` | Swap window in direction | Swap window in direction | deferred |
-| `Super+Left drag` | Move window | Move window from anywhere | ported (title bar today, anywhere with `Super` after this phase) |
-| `Super+Right drag` | Resize window | Resize from anywhere | ported (edge handles today) |
+| `Super+Left drag` | Move window | Move from anywhere (title bar today) | ported |
+| `Super+Right drag` | Resize window | Resize (edge handles today) | ported |
 | `Alt+Tab` / `Alt+Shift+Tab` | Cycle windows | Quick switcher | ported |
 
 ### 12.4 Layouts and workspaces
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
-| `Super+L` / `Super+Alt+L` | Cycle workspace layout back/forward | Cycle layout | deferred (Phase 3) |
+| `Super+L` / `Super+Alt+L` | Cycle layout back/forward | Cycle layout | deferred (Phase 3) |
 | `Super+1…9/0` | Workspace 1…10 | Workspace 1…10 | deferred (Phase 4; today launches the nth taskbar app) |
 | `Super+Shift+1…9/0` | Move window to workspace | Move window | deferred |
 | `Super+Shift+Alt+1…9/0` | Move silently | Move without following | deferred |
@@ -561,93 +560,95 @@ no Android equivalent.
 
 ### 12.5 Monitors and scaling
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Shift+Ctrl+Arrow` | Move window to monitor | Move window to display | deferred (multi-display) |
 | `Super+Shift+Alt+Arrow` | Move workspace to monitor | Move workspace to display | deferred |
 | `Ctrl+Alt+Tab` | Cycle monitors | Cycle displays | deferred |
 | `Super+/` / `Super+Alt+/` | Monitor scaling up/down | Interface size up/down | ported (needs the helper) |
-| `Super+Ctrl+Z` / `Super+Ctrl+Alt+Z` | Cursor zoom | - | n/a (the system magnification is an Android setting) |
+| `Super+Ctrl+Z` / `Super+Ctrl+Alt+Z` | Cursor zoom in/out | - | n/a (Android magnification is a system setting) |
 
 ### 12.6 Resizing
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Minus` / `Super+Equal` | Expand/shrink left | Resize width | ported |
-| `Super+Shift+Minus` / `Super+Shift+Equal` | Shrink/expand vertically | Resize height | ported |
+| `Super+Shift+Minus` / `Super+Shift+Equal` | Shrink up / expand down | Resize height | ported |
 | `Super+Alt+Minus/Equal` | Same, small steps | Same, 25px | ported |
-| `Super+Ctrl+Minus/Equal` | Same, large steps | Same, 300px | ported |
-| `Super+Home` / `Super+Alt+Home` | Restore/save width | Remember/restore window size | deferred |
+| `Super+Ctrl+Minus/Equal` | Same, big steps | Same, 300px | ported |
+| `Super+Home` / `Super+Alt+Home` | Restore/save width | Restore/remember size | deferred |
 
-Resizing follows the keys right of `0` on the keyboard (`-` and `=` on US layouts), so international layouts
-get their own keys - use `KeyEvent.KEYCODE_MINUS` and `KEYCODE_EQUALS`, which follow the physical position.
+The keys are the two right of `0` on the keyboard, whatever the layout prints on them. Use
+`KEYCODE_MINUS`/`KEYCODE_EQUALS`, which follow the physical position.
 
 ### 12.7 Window groups
 
-`Super+G` (group), `Super+Alt+G` (ungroup), `Super+Alt+Tab` (cycle in group), `Super+Alt+1…5` (jump in group),
-`Super+Alt+Arrow` (move into group), `Super+Ctrl+Left/Right` (move inside a group): all **deferred**. Grouping
-is a later phase; Android apps with multiple windows make it interesting but not v1.
+`Super+G` group toggle, `Super+Alt+G` move out, `Super+Alt+Tab` cycle, `Super+Alt+1…5` jump, `Super+Alt+Arrow`
+move in, `Super+Ctrl+Left/Right` move inside a group: all **deferred**. Android apps with several windows make
+groups interesting, but not for v1.
 
 ### 12.8 Universal clipboard
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
-| `Super+A` | Select all (`Ctrl+A`) | Inject `Ctrl+A` into the focused app | deferred (today `Super+A` is quick settings) |
+| `Super+A` | Select all (`Ctrl+A`) | Inject `Ctrl+A` into the focused app | deferred (today quick settings) |
 | `Super+C` | Copy | Inject `Ctrl+C` | deferred |
 | `Super+X` | Cut | Inject `Ctrl+X` | deferred |
 | `Super+V` | Paste | Inject `Ctrl+V` | deferred |
-| `Super+Ctrl+V` | Clipboard manager | Clipboard history | deferred (feasibility, see §14.3) |
+| `Super+Ctrl+V` | Clipboard manager | Clipboard history | deferred (feasibility, §14.3) |
 
-The mechanism is the helper's `key <display> <code> <meta>` command with `META_CTRL_ON`. Android text fields
-support the standard `Ctrl` shortcuts; apps that do not simply ignore them. `Super+A` moves from quick
-settings to select-all only when this lands; until then quick settings keeps it.
+The mechanism is the helper's `key <display> <code> <meta>` with `META_CTRL_ON`. Android text fields support
+the standard `Ctrl` shortcuts; apps that do not simply ignore them. `Super+A` moves from quick settings to
+select-all only when this lands.
 
-### 12.9 System panels and actions
+### 12.9 System panels
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Ctrl+A` | Audio panel | Quick settings (volume, media) | adapted |
 | `Super+Ctrl+B` | Bluetooth panel | Bluetooth settings | adapted |
 | `Super+Ctrl+N` | Network panel | Wi-Fi settings | adapted |
 | `Super+Ctrl+D` | Display panel | Interface size panel | adapted |
 | `Super+Ctrl+P` | Power panel | Battery + phone screen | adapted |
-| `Super+Ctrl+Alt+D` | Calendar | Calendar app | adapted |
+| `Super+Ctrl+Alt+D` | Calendar panel | Calendar app | adapted |
 | `Super+Ctrl+Alt+E` | World clock | Clock app | adapted |
 | `Super+Ctrl+1…9` | Toggle nth bar panel | Toggle nth tray panel | deferred |
+| `Super+Ctrl+S` | Share menu | Android share sheet (needs content) | n/a |
 | `Super+Ctrl+C` | Capture menu | Screenshot menu | adapted |
 | `Super+Ctrl+O` | Toggle menu | Toggle menu | ported |
-| `Super+Ctrl+E` | Emoji picker | IME emoji keyboard | adapted |
 | `Super+Ctrl+H` | Hardware menu | - | n/a |
-| `Super+Ctrl+S` | Share menu | Android share sheet (needs content) | n/a |
+| `Super+Ctrl+E` | Emoji picker | IME emoji keyboard | adapted |
 | `Super+Ctrl+.` | Transcode media | - | n/a |
 
 ### 12.10 Style and toggles
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Ctrl+T`, `Super+Ctrl+Shift+Space` | Theme menu | Cycle theme (System/Light/Dark) with a toast | ported |
 | `Super+Ctrl+W`, `Super+Ctrl+Space` | Background switcher | Cycle wallpaper with a toast | ported |
-| `Super+Backspace` | Toggle window transparency | - | n/a (no per-window alpha) |
-| `Super+Shift+Backspace` | Toggle window gaps | Toggle window gaps | deferred (tiling) |
+| `Super+Backspace` | Window transparency | - | n/a (no per-window alpha) |
+| `Super+Shift+Backspace` | Window gaps | Toggle gaps | deferred (tiling) |
 | `Super+Ctrl+Backspace` | Single-window square aspect | Force a square tile | deferred |
 | `Super+Ctrl+Delete` | Toggle laptop display | Phone screen off/on | ported (current panel toggle) |
-| `Super+Shift+Space` | Toggle the top bar | Toggle the bar/taskbar | ported |
+| `Super+Shift+Space` | Toggle the top bar | Toggle the bar | ported |
 | `Super+Ctrl+Alt+F` | Full screen desktop | Hide bar + maximize all | deferred |
+| `Super+Ctrl+I` | Toggle idle locking | Android screen timeout? | n/a |
+| `Super+Ctrl+Alt+Delete` | Toggle display mirroring | Mirror controls | deferred (multi-display) |
 
 ### 12.11 Notifications
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
-| `Super+comma` | Act on the latest notification | Open the notification panel | adapted |
+| `Super+comma` | Act on latest notification | Open the notification panel | adapted |
 | `Super+Shift+comma` | Dismiss all | Clear all notifications | ported |
-| `Super+Alt+comma` | Dismiss the latest | Dismiss the latest | adapted |
+| `Super+Alt+comma` | Dismiss latest | Dismiss the latest | adapted |
 | `Super+Shift+Alt+comma` | Notification history | Notification history | deferred |
 | `Super+Ctrl+Alt+comma` | Toggle silencing | Toggle DND | adapted |
 | `Super+Ctrl+comma` | Keyboard control | Focus the notification list | deferred |
 
 ### 12.12 Capture
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Print` | Screenshot | Screenshot | ported (keyboards with the key) |
 | `Super+Ctrl+Alt+C` | Screenshot | Screenshot | ported |
@@ -660,35 +661,35 @@ settings to select-all only when this lands; until then quick settings keeps it.
 
 ### 12.13 Media and adjustments
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
-| Volume/brightness/mic keys | System adjustments | Android handles volume; brightness through the display panel | adapted |
+| `XF86Audio*`, `XF86MonBrightness*` | Volume, mic, brightness | Android handles volume keys; brightness through the display panel | adapted |
 | Media keys | Play/next/previous | Media session keys (already in quick settings) | adapted |
-| Touchpad toggle | Toggle touchpad | Open/close the phone touchpad | adapted |
+| Touchpad toggle key | Toggle touchpad | Open/close the phone touchpad | adapted |
 
 ### 12.14 Launching apps
 
-Omarchy binds `Super+Shift+key` to applications. Android has no fixed app set, so HyperDesk launches the
-default app for a standard intent and falls back to the menu with the query typed:
+Omarchy binds `Super+Shift+key` (and `Super+Return`) to apps. Android has no fixed app set, so HyperDesk
+resolves a standard intent and falls back to the menu with the query typed - never a silent no-op.
 
-| Key | Omarchy | HyperDesk | Status |
+| Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
 | `Super+Return` | Terminal | Termux if installed, else menu `terminal` | adapted |
-| `Super+Shift+Return`, `Super+Shift+B` | Browser | `ACTION_VIEW` on a blank page / `CATEGORY_APP_BROWSER` | adapted |
+| `Super+Shift+Return`, `Super+Shift+B` | Browser | `CATEGORY_APP_BROWSER` / `ACTION_VIEW` | adapted |
 | `Super+Shift+F` | File manager | `CATEGORY_APP_FILES` | adapted |
+| `Super+Shift+N` | Editor | Menu search | adapted |
 | `Super+Shift+Q` | Calculator | `CATEGORY_APP_CALCULATOR` | adapted |
 | `Super+Shift+C` | Calendar | `CATEGORY_APP_CALENDAR` | adapted |
 | `Super+Shift+E` | Email | `CATEGORY_APP_EMAIL` | adapted |
 | `Super+Shift+G` | Messenger | `CATEGORY_APP_MESSAGING` | adapted |
-| `Super+Shift+M` | Music | `CATEGORY_APP_MUSIC` | adapted |
-| `Super+Shift+N` | Editor | Menu search | adapted |
+| `Super+Shift+M` | Music (Spotify) | `CATEGORY_APP_MUSIC` | adapted |
 | `Super+Shift+Y` | YouTube | `ACTION_VIEW` youtube.com | adapted |
 | `Super+Shift+X` | X | `ACTION_VIEW` x.com | adapted |
 | `Super+Shift+A` | AI (ChatGPT) | `ACTION_VIEW` chatgpt.com | adapted |
 | `Super+Shift+P` | Google Photos | `CATEGORY_APP_GALLERY` if present, else menu | adapted |
 | `Super+Shift+/` | Password manager | - | n/a |
 
-If no app handles the intent, the menu opens with the search pre-filled - never a silent no-op.
+If no app handles the intent, the menu opens with the search pre-filled.
 
 ### 12.15 Mouse
 
@@ -726,9 +727,8 @@ AccessibilityService.onKeyEvent
 ```
 
 Modes (menu open, overview open, resize mode) are a stack of keymaps; the top one wins; `Esc` pops.
-`Super` tap without a chord opens the menu (Omarchy's logo click analogue). A chord with
-`Super` not in the table is consumed only if it starts a known binding prefix, otherwise passed through -
-Omarchy never steals an app's key without a reason.
+`Super` tap without a chord opens the menu (Omarchy's logo click analogue). A chord with `Super` that is not
+in the table is passed through unless it is a prefix of a known binding.
 
 ### 12.18 Reserved and system keys
 
