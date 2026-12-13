@@ -160,83 +160,126 @@ Rule: if a number is drawn by HyperDesk, it comes from a token; if it is drawn b
 - The desk area is always the full display; the bar overlays content instead of reserving a strip while hidden.
 - When a window is fullscreen, the bar is hidden and only the fullscreen pill/edge exists (current behaviour).
 
-## 7. The top bar
+## 7. The top bar (Omarchy parity)
 
-### 7.1 Anatomy (left to right)
+Omarchy's shell is a single program that draws the top bar, the menu, notifications, the popups and the
+lock screen. HyperDesk's equivalent is `DeskService` plus its Compose overlays, themed by one palette (`C`).
+The goal is that someone coming from Omarchy recognises the bar and the map immediately.
 
-| Zone | Content | Notes |
+### 7.1 Anatomy
+
+Omarchy's bar has three sections and HyperDesk copies the order:
+
+| Section | Omarchy | HyperDesk (Android) |
 | --- | --- | --- |
-| Workspaces | `1 2 3 …` pills, active filled, occupied dot, urgent/attention blink | Click to switch, wheel to cycle, `Meta+Shift+click` moves focused window |
-| Focused window | App icon + title (ellipsized) | Click opens overview with the window selected; middle-click closes |
-| Spacer | | Lets the title breathe |
-| Tray | Notification badge, Wi-Fi, Bluetooth, battery %, clock | Click opens quick settings; clock click opens calendar? (later) |
-| Helper status | Small dot: green connected, amber starting, red offline | Click shows the reason |
+| Left | Omarchy logo (opens the menu), workspace indicators | Menu glyph (opens the menu), workspace pills |
+| Center | Status indicators, clock, world clock, weather, update badge | Indicators (DND, helper, recording), clock, battery, date |
+| Right | Tray, keyboard layout, agents, Bluetooth, audio, network, display, power | Tray (notifications), keyboard/IME, Wi-Fi, Bluetooth, audio, display, power |
+
+Sections that have nothing to say stay hidden (Omarchy hides the keyboard layout, update badge and camera
+widget until they matter). The same rule applies to the helper dot and the battery on the monitor.
 
 ### 7.2 Behaviour
 
-- Height 30dp (compact 26dp), full width, translucent-free solid `C.bar` with a 1px bottom `C.stroke`.
-- Auto-hide per §6.3; when hidden, a 1dp reveal edge at the top.
-- The bar is an overlay window on the monitor, drawn by Compose like the current taskbar.
-- Right-click a workspace pill: move workspace to display, rename (later), close all windows on it (with confirm).
-- Drag a window title onto a workspace pill: move that window there (with preview).
-- Alt+drag a workspace pill: reorder workspaces (later).
-- The bar never steals focus on hover; clicks focus it only while a menu is open.
+Nearly every widget does something on left, right and middle click, and several respond to scrolling.
+The parity table:
 
-### 7.3 What happens to the current taskbar and start menu
+| Widget | Left | Right | Middle / scroll |
+| --- | --- | --- | --- |
+| Menu | Open the root menu | Open the last app | - |
+| Workspaces | Focus that workspace | - | Scroll: next/previous workspace |
+| Clock | Calendar popup | Cycle label format | Middle: time zone picker |
+| Audio | Audio panel | Mute | Middle: panel · scroll: volume |
+| Network | Network panel | - | - |
+| Bluetooth | Bluetooth panel | Toggle radio | - |
+| Battery/display | Display panel | Cycle battery label | Scroll: brightness (if the display allows it) |
+| Power | Power panel | Toggle battery percentage | - |
+| Tray | Hover to open the drawer | Manage tray icons | - |
+| Media | Play/pause | Cover-art popup | Middle: next · scroll: previous/next |
 
-- The taskbar's app buttons move into the top bar's focused-window zone plus the palette and `Meta+1..9`.
-  Recommended default: top bar only. Keep the bottom taskbar as a settings option until the top bar has feature
-  parity, then remove it.
-- The start menu becomes the command palette (§8). No grid of apps as the primary surface.
+Android mappings for the panels: audio = volume + media controls, network = the system Wi-Fi panel
+(`Settings.ACTION_WIFI_SETTINGS`), Bluetooth = `Settings.ACTION_BLUETOOTH_SETTINGS`, display = interface size
+and display settings, power = battery and the phone-screen toggle, calendar = `ACTION_MAIN` +
+`CalendarContract`, keyboard layout = IME picker.
 
-## 8. Launcher: the command palette
+### 7.3 Look
 
-### 8.1 Why a palette
+- Bar background: `none` (transparent over the wallpaper) by default, with `glassy` and `opaque` options;
+  Omarchy cycles them by double-clicking empty bar space. In HyperDesk "glassy" is a translucent `C.bar`
+  (no blur - Android overlays cannot reliably blur what is behind them), opaque is `C.bar`.
+- Height: 28dp (compact 24dp), text 11-12sp, icons 14dp. It is a strip, not a shelf.
+- Top by default. Omarchy lets you drag the bar to any edge; HyperDesk keeps top-only in v1 (the layouts
+  assume a top strip) and documents dragging as a later item.
+- Auto-hide: Omarchy keeps the bar always visible by default; HyperDesk should match (`never` default),
+  with `when covered` as an option for small screens. `Super+Shift+Space` toggles it, exactly like Omarchy.
 
-A grid of app icons wastes space and needs a mouse. A palette is keyboard-first, searchable, and can hold apps,
-actions and settings in one list. It is the Android equivalent of Hyprland's launcher, GNOME's search and
-Windows' Run/PowerToys in one.
+### 7.4 The dock
 
-### 8.2 Opening and modes
+Omarchy has a separate dock at the bottom: pinned apps, running apps, an apps button, auto-hidden once a
+workspace has a window. Android already is an app launcher, so the dock is optional:
 
-- `Meta` (tap) opens the palette; `Meta` again or `Esc` closes it. `Meta+Space` also opens it for people who hold.
-- The query is a single text field. Prefix modes:
-  - `>` actions only (`> tile`, `> close`, `> theme light`)
-  - `/` files (later, via SAF)
-  - `=` calculator (exists in `Search`)
-  - `@` settings screens (`@wifi`, `@display`)
-  - plain text: apps + actions + settings + web + sums, ranked.
-- The window shows 8–10 rows, centered horizontally, top third of the desk, width 640dp max, no title.
+- v1: no dock. The apps grid (`Super+Alt+Space`) and the menu cover launching.
+- Later: a dock can be a second overlay if users want it. The current bottom taskbar is the interim dock
+  and is removed once the top bar has parity.
 
-### 8.3 Results and ranking
+### 7.5 Panels
 
-Score = fuzzy match quality × source weight + recency + frequency + pinned. Sources: installed apps (with actions:
-open, new window, pin to workspace, app info, uninstall), desktop actions, settings intents, web fallback,
-calculator. Always show at most one web row and one calculator row. Empty query: pinned + recent + "all apps in
-alphabetical order on scroll".
+Panels are proper popups with keyboard navigation, not tooltips. Omarchy's hotkey table becomes:
+
+| Hotkey | Panel |
+| --- | --- |
+| `Super+Ctrl+A` | Audio + media |
+| `Super+Ctrl+N` | Network (Wi-Fi) |
+| `Super+Ctrl+B` | Bluetooth |
+| `Super+Ctrl+D` | Display (interface size, density) |
+| `Super+Ctrl+P` | Power (battery, phone screen) |
+| `Super+Ctrl+Alt+D` | Calendar |
+| `Super+Ctrl+1-9` | Toggle the nth panel on the right |
+
+Every panel: arrows move, `Return` activates, `Tab` steps to the neighbouring panel, `Esc` closes.
+
+## 8. Launcher: the menu and the apps grid (Omarchy parity)
+
+Omarchy does not have a command palette. `Super+Space` opens a hierarchical **menu** (the control surface for
+everything), and `Super+Alt+Space` opens the **apps grid**. HyperDesk matches that model, with search kept
+because Android has far more apps.
+
+### 8.1 The menu (`Super+Space`)
+
+A keyboard-navigable list that opens near the top-left (Omarchy anchors it to the menu logo). Sections,
+adapted to Android:
+
+- **Apps** - all apps, the grid.
+- **Windows** - close, minimize, float, tile, workspace actions.
+- **Capture** - screenshot, screen recording (later), colour picker (later).
+- **Appearance** - theme (System/Light/Dark), workshop background, top bar (show/hide, background), dock.
+- **Setup** - HyperDesk settings, permission/setup guide, helper status, interface size.
+- **System** - power menu (the Android power dialog), lock screen, DND, restart desktop.
+
+Behaviour: `↑/↓` move, `→` opens a submenu, `←` goes back, `Return` runs, `Esc` closes, typing filters. Hovering
+with a mouse highlights; click runs. The menu is a Compose overlay on the monitor, anchored like the current
+start menu.
+
+### 8.2 The apps grid (`Super+Alt+Space`)
+
+Omarchy's grid: a search field and an icon grid of every installed app. HyperDesk's version:
+
+- Search field at the top (type to filter, `Enter` opens the first result).
+- Grid of app icons + labels, 5-6 columns depending on width, scrolls.
+- Left click opens (or focuses) the app; middle click opens a new window; right click offers pin, app info,
+  uninstall; `Delete` uninstalls.
+- Keyboard: arrows navigate the grid, `Enter` opens, `Tab` moves to search, `Esc` closes.
+
+### 8.3 Ranking and search
+
+Fuzzy match on the label, then package name; recency and frequency boost; pinned apps first when the query is
+empty. The existing `Search` object already resolves apps, settings, sums and the web - reuse it inside the
+menu and the grid.
 
 ### 8.4 The action registry
 
-Every desktop capability is an `Action(id, title, keywords, icon, run)`. Keybinds, palette rows, bar buttons and
-context menus all call the same registry. This is the single source of truth for "what the desktop can do" and it
-makes the keymap configurable later.
-
-Initial registry (ids): `palette`, `overview`, `quick-settings`, `notifications`, `workspace.next/prev/N`,
-`window.focus.{dir}`, `window.move.{dir}`, `window.resize.{dir}`, `window.close`, `window.float`, `window.maximize`,
-`window.minimize`, `window.fullscreen`, `window.sticky`, `layout.cycle`, `layout.master-count.inc/dec`,
-`layout.ratio.inc/dec`, `workspace.move-to.N`, `screenshot`, `theme.light/dark/system`, `desktop.restart`,
-`settings.open`, `helper.start`.
-
-### 8.5 Keyboard and mouse behaviour
-
-- Type to filter; `↑/↓` or `Ctrl+j/k` to move; `Enter` runs; `Shift+Enter` runs as new window (where it applies);
-  `Esc` closes; `Tab` completes; hover selects; click runs; right-click shows secondary actions.
-- The palette is an overlay on the monitor; typing goes to it, not to the focused app. It dismisses on outside click.
-- While the palette is open, the IME on the phone appears if no hardware keyboard is attached (`imepolicy`).
-
-### 8.6 Empty states
-
-"Nothing matches" with the closest 3 app names, and a hint for `> actions`, `@ settings`, `= math`.
+Every desktop capability is an `Action(id, title, keywords, icon, run)`. Keymap, menu, bar and context menus
+all call the same registry. This is what keeps the map honest: a binding exists only if an action exists.
 
 ## 9. Window model
 
@@ -446,110 +489,252 @@ target except for the settings/touchpad.
 - PiP windows are unmanaged and follow Android (they float above everything).
 - Split-screen/app pairs are kept as one task group if Android reports them so; otherwise each task is a window.
 
-## 12. Input
+## 12. Input (Omarchy parity)
 
-### 12.1 Modifiers
+Omarchy's philosophy: everything is keyboard-driven, `Super` is the desktop modifier, and the modifier
+combinations form *planes* with one job each. HyperDesk copies the planes and the bindings, and adapts the
+ones that only make sense on Linux.
 
-- **Meta (Super)** is the desktop modifier, as in Hyprland and Windows.
-- **Alt** stays app-level (`Alt+Tab`, `Alt+F4`, app menus) plus mouse move.
-- **Ctrl** is never consumed by the desktop except `Ctrl+Alt+...` emergency combos.
-- **Meta tap** (press and release without a chord) opens the palette; **Meta held** + key is a binding. The current
-  `metaAlone` logic already does this for the start menu; it moves to the palette.
-- Key events are filtered by the accessibility service (`canRequestFilterKeyEvents` is already set), which only
-  receives them while the service is enabled and never while the IME owns the key.
+### 12.1 The planes
 
-### 12.2 Default keymap
-
-Direction is `←/→/↑/↓` with `H/J/K/L` not bound (vim users can rebind later).
-
-| Action | Keys | Notes |
+| Plane | Omarchy job | HyperDesk job |
 | --- | --- | --- |
-| Palette | `Meta` tap, `Meta+Space` | Replaces the start menu |
-| Overview | `Meta+Tab` | Window grid of the workspace |
-| Quick switcher | `Alt+Tab` / `Alt+Shift+Tab` | MRU windows, release Alt to commit (existing) |
-| Quick settings | `Meta+A` | Existing |
-| Notifications | `Meta+N` | New: notification center |
-| Clipboard history | `Meta+V` | Phase 6, feasibility §14.3 |
-| Screenshot monitor | `Meta+Shift+S` | Existing |
-| Fullscreen toggle | `Meta+F`, `F11` | Existing |
-| Show desktop | `Meta+D` | Toggle minimize all / restore |
-| Settings | `Meta+comma` | Opens HyperDesk settings |
-| Workspace N | `Meta+1..9` | Replaces "taskbar app N" |
-| Move window to workspace N | `Meta+Shift+1..9` | |
-| Move window to workspace N silently | `Meta+Ctrl+Shift+1..9` | Does not follow the window |
-| Next/prev workspace | `Meta+wheel`, `Meta+bracketleft/right` | Mouse and keyboard |
-| Last workspace | `Meta+grave` when not in overview | Toggle |
-| Focus direction | `Meta+arrows` | **Changes current snap binding** |
-| Move window direction | `Meta+Shift+arrows` | Swap with neighbour / reorder |
-| Resize (floating) / ratio (tiling) | `Meta+Ctrl+arrows` | Repeat works |
-| Snap left/right/max (floating) | `Meta+Alt+arrows` | Keeps the old muscle memory |
-| Toggle floating | `Meta+T` | |
-| Maximize/restore | `Meta+M` | |
-| Minimize | `Meta+H` | "Hide" |
-| Close window | `Meta+W`, `Alt+F4` | |
-| Cycle layout | `Meta+L` / `Meta+Shift+L` | Master-stack → dwindle → grid → monocle |
-| Master count +/− | `Meta+Ctrl+]` / `[` | Master-stack only |
-| Pin/sticky | `Meta+P` | Across workspaces |
-| Scratchpad | `Meta+S` | Toggle floating scratch window |
-| Phone screen off | `Meta+Shift+P` | Existing panel toggle |
-| DND toggle | `Meta+Shift+D` | |
+| `Super + key` | The system: windows, workspaces, layouts, menus | The same |
+| `Super + Shift + key` | Apps | The same (app launch intents) |
+| `Super + Ctrl + key` | Panels and system menus | The same |
+| `Super + Ctrl + Alt + key` | Quick actions and notices | The same |
+| `Alt + key` | Variant of the same thing, never unrelated | The same |
+| `Shift + arrows/Tab` | Move or reverse instead of opening an app | The same |
+| `Ctrl`, `Alt` alone | Apps keep them | Apps keep them |
 
-Reserved and never bound by the desktop: `Ctrl+C/V/X/Z/...`, anything with `Ctrl` only, `Escape` (except cancel
-palettes/modes/fullscreen), `Enter` (app), `Alt+Tab` is special-cased as above.
+Legend for the tables: **ported** = same keys, same intent, implemented now · **adapted** = same intent through
+an Android mechanism · **deferred** = needs tiling, workspaces, groups, clipboard or multi-display · **n/a** =
+no Android equivalent.
 
-### 12.3 Dispatch path
+### 12.2 Menus and help
 
-```
-AccessibilityService.onKeyEvent
-  └─ Keymap.match(event) → Action?  (exact modifier match, key down only, repeat-aware)
-       ├─ consumed by desktop → run action, return true
-       └─ not matched → return false (app gets it)
-```
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Space` | Omarchy menu | Root menu | ported |
+| `Super+Alt+Space` | Apps grid | Apps grid | ported |
+| `Super+Escape` | System menu | Android power dialog (`GLOBAL_ACTION_POWER_DIALOG`) | adapted |
+| `Super+Ctrl+L` | Lock computer | Lock screen (`GLOBAL_ACTION_LOCK_SCREEN`) | adapted |
+| `Super+K` | All hotkeys on screen | Keymap overlay | ported |
+| `Super+I` / `Super+Shift+I` | Input language | IME picker | adapted |
+| `Super+D` | Agent dialogue | Voice command intent (`ACTION_VOICE_COMMAND`) | adapted |
+| `Super+Alt+K`, `Super+Ctrl+K` | Tmux/Herdr keys | - | n/a |
 
-Modes (e.g. resize mode) are a stack of keymaps: the top map wins. `Esc` pops. A visible indicator shows the mode.
-Emergency escape: `Meta+Esc` closes all desktop surfaces (palette, overview, menu, fullscreen) and returns to apps.
+### 12.3 Windows and focus
 
-### 12.4 Mouse bindings
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Q`, `Super+W` | Close window | Close focused window | ported |
+| `Ctrl+Alt+Del` | Close all windows | Close all managed windows (confirm) | adapted |
+| `Super+M` | Minimize to dock | Minimize | ported |
+| `Super+T` | Toggle tiling/floating | Toggle floating | deferred |
+| `Super+J` | Toggle split direction | - | deferred |
+| `Super+O` | Pop out: sticky and floating | Sticky floating window | deferred |
+| `Super+F` | Full screen | Fullscreen | ported |
+| `Super+Alt+F` | Full width (bar stays) | Maximize | ported |
+| `Super+Ctrl+F` | Full screen inside window | Maximize within the desk area | adapted |
+| `Super+Arrow` | Focus in direction | Focus in direction | deferred (needs focus model; today the arrows snap) |
+| `Super+Shift+Arrow` | Swap window in direction | Swap window in direction | deferred |
+| `Super+Left drag` | Move window | Move window from anywhere | ported (title bar today, anywhere with `Super` after this phase) |
+| `Super+Right drag` | Resize window | Resize from anywhere | ported (edge handles today) |
+| `Alt+Tab` / `Alt+Shift+Tab` | Cycle windows | Quick switcher | ported |
+
+### 12.4 Layouts and workspaces
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+L` / `Super+Alt+L` | Cycle workspace layout back/forward | Cycle layout | deferred (Phase 3) |
+| `Super+1…9/0` | Workspace 1…10 | Workspace 1…10 | deferred (Phase 4; today launches the nth taskbar app) |
+| `Super+Shift+1…9/0` | Move window to workspace | Move window | deferred |
+| `Super+Shift+Alt+1…9/0` | Move silently | Move without following | deferred |
+| `Super+Tab` / `Super+Shift+Tab` | Next/previous workspace | Next/previous workspace | deferred |
+| `Super+Ctrl+Tab` | Former workspace | Toggle last workspace | deferred |
+| `Super+S` | Scratchpad | Scratchpad window | deferred |
+| `Super+Alt+S` | Move window to scratchpad | Move to scratchpad | deferred |
+| `Super+grave` | Quake console | Quake console | deferred |
+| `Super+Shift+grave` | Move window to Quake | Move to Quake | deferred |
+| `Super+wheel` | Scroll workspaces | Scroll workspaces | deferred |
+
+### 12.5 Monitors and scaling
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Shift+Ctrl+Arrow` | Move window to monitor | Move window to display | deferred (multi-display) |
+| `Super+Shift+Alt+Arrow` | Move workspace to monitor | Move workspace to display | deferred |
+| `Ctrl+Alt+Tab` | Cycle monitors | Cycle displays | deferred |
+| `Super+/` / `Super+Alt+/` | Monitor scaling up/down | Interface size up/down | ported (needs the helper) |
+| `Super+Ctrl+Z` / `Super+Ctrl+Alt+Z` | Cursor zoom | - | n/a (the system magnification is an Android setting) |
+
+### 12.6 Resizing
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Minus` / `Super+Equal` | Expand/shrink left | Resize width | ported |
+| `Super+Shift+Minus` / `Super+Shift+Equal` | Shrink/expand vertically | Resize height | ported |
+| `Super+Alt+Minus/Equal` | Same, small steps | Same, 25px | ported |
+| `Super+Ctrl+Minus/Equal` | Same, large steps | Same, 300px | ported |
+| `Super+Home` / `Super+Alt+Home` | Restore/save width | Remember/restore window size | deferred |
+
+Resizing follows the keys right of `0` on the keyboard (`-` and `=` on US layouts), so international layouts
+get their own keys - use `KeyEvent.KEYCODE_MINUS` and `KEYCODE_EQUALS`, which follow the physical position.
+
+### 12.7 Window groups
+
+`Super+G` (group), `Super+Alt+G` (ungroup), `Super+Alt+Tab` (cycle in group), `Super+Alt+1…5` (jump in group),
+`Super+Alt+Arrow` (move into group), `Super+Ctrl+Left/Right` (move inside a group): all **deferred**. Grouping
+is a later phase; Android apps with multiple windows make it interesting but not v1.
+
+### 12.8 Universal clipboard
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+A` | Select all (`Ctrl+A`) | Inject `Ctrl+A` into the focused app | deferred (today `Super+A` is quick settings) |
+| `Super+C` | Copy | Inject `Ctrl+C` | deferred |
+| `Super+X` | Cut | Inject `Ctrl+X` | deferred |
+| `Super+V` | Paste | Inject `Ctrl+V` | deferred |
+| `Super+Ctrl+V` | Clipboard manager | Clipboard history | deferred (feasibility, see §14.3) |
+
+The mechanism is the helper's `key <display> <code> <meta>` command with `META_CTRL_ON`. Android text fields
+support the standard `Ctrl` shortcuts; apps that do not simply ignore them. `Super+A` moves from quick
+settings to select-all only when this lands; until then quick settings keeps it.
+
+### 12.9 System panels and actions
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Ctrl+A` | Audio panel | Quick settings (volume, media) | adapted |
+| `Super+Ctrl+B` | Bluetooth panel | Bluetooth settings | adapted |
+| `Super+Ctrl+N` | Network panel | Wi-Fi settings | adapted |
+| `Super+Ctrl+D` | Display panel | Interface size panel | adapted |
+| `Super+Ctrl+P` | Power panel | Battery + phone screen | adapted |
+| `Super+Ctrl+Alt+D` | Calendar | Calendar app | adapted |
+| `Super+Ctrl+Alt+E` | World clock | Clock app | adapted |
+| `Super+Ctrl+1…9` | Toggle nth bar panel | Toggle nth tray panel | deferred |
+| `Super+Ctrl+C` | Capture menu | Screenshot menu | adapted |
+| `Super+Ctrl+O` | Toggle menu | Toggle menu | ported |
+| `Super+Ctrl+E` | Emoji picker | IME emoji keyboard | adapted |
+| `Super+Ctrl+H` | Hardware menu | - | n/a |
+| `Super+Ctrl+S` | Share menu | Android share sheet (needs content) | n/a |
+| `Super+Ctrl+.` | Transcode media | - | n/a |
+
+### 12.10 Style and toggles
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Ctrl+T`, `Super+Ctrl+Shift+Space` | Theme menu | Cycle theme (System/Light/Dark) with a toast | ported |
+| `Super+Ctrl+W`, `Super+Ctrl+Space` | Background switcher | Cycle wallpaper with a toast | ported |
+| `Super+Backspace` | Toggle window transparency | - | n/a (no per-window alpha) |
+| `Super+Shift+Backspace` | Toggle window gaps | Toggle window gaps | deferred (tiling) |
+| `Super+Ctrl+Backspace` | Single-window square aspect | Force a square tile | deferred |
+| `Super+Ctrl+Delete` | Toggle laptop display | Phone screen off/on | ported (current panel toggle) |
+| `Super+Shift+Space` | Toggle the top bar | Toggle the bar/taskbar | ported |
+| `Super+Ctrl+Alt+F` | Full screen desktop | Hide bar + maximize all | deferred |
+
+### 12.11 Notifications
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+comma` | Act on the latest notification | Open the notification panel | adapted |
+| `Super+Shift+comma` | Dismiss all | Clear all notifications | ported |
+| `Super+Alt+comma` | Dismiss the latest | Dismiss the latest | adapted |
+| `Super+Shift+Alt+comma` | Notification history | Notification history | deferred |
+| `Super+Ctrl+Alt+comma` | Toggle silencing | Toggle DND | adapted |
+| `Super+Ctrl+comma` | Keyboard control | Focus the notification list | deferred |
+
+### 12.12 Capture
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Print` | Screenshot | Screenshot | ported (keyboards with the key) |
+| `Super+Ctrl+Alt+C` | Screenshot | Screenshot | ported |
+| `Super+Ctrl+C` | Capture menu | Capture menu (screenshot for now) | adapted |
+| `Alt+Print` | Screen recording | Screen recording | deferred |
+| `Super+Shift+Ctrl+Alt+C` | Record without audio | Record without audio | deferred |
+| `Super+Print` | Colour picker | Colour picker | deferred |
+| `Super+Ctrl+Print` | OCR to clipboard | - | n/a |
+| `Super+Alt+[` / `]` | Webcam overlay size | - | n/a |
+
+### 12.13 Media and adjustments
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| Volume/brightness/mic keys | System adjustments | Android handles volume; brightness through the display panel | adapted |
+| Media keys | Play/next/previous | Media session keys (already in quick settings) | adapted |
+| Touchpad toggle | Toggle touchpad | Open/close the phone touchpad | adapted |
+
+### 12.14 Launching apps
+
+Omarchy binds `Super+Shift+key` to applications. Android has no fixed app set, so HyperDesk launches the
+default app for a standard intent and falls back to the menu with the query typed:
+
+| Key | Omarchy | HyperDesk | Status |
+| --- | --- | --- | --- |
+| `Super+Return` | Terminal | Termux if installed, else menu `terminal` | adapted |
+| `Super+Shift+Return`, `Super+Shift+B` | Browser | `ACTION_VIEW` on a blank page / `CATEGORY_APP_BROWSER` | adapted |
+| `Super+Shift+F` | File manager | `CATEGORY_APP_FILES` | adapted |
+| `Super+Shift+Q` | Calculator | `CATEGORY_APP_CALCULATOR` | adapted |
+| `Super+Shift+C` | Calendar | `CATEGORY_APP_CALENDAR` | adapted |
+| `Super+Shift+E` | Email | `CATEGORY_APP_EMAIL` | adapted |
+| `Super+Shift+G` | Messenger | `CATEGORY_APP_MESSAGING` | adapted |
+| `Super+Shift+M` | Music | `CATEGORY_APP_MUSIC` | adapted |
+| `Super+Shift+N` | Editor | Menu search | adapted |
+| `Super+Shift+Y` | YouTube | `ACTION_VIEW` youtube.com | adapted |
+| `Super+Shift+X` | X | `ACTION_VIEW` x.com | adapted |
+| `Super+Shift+A` | AI (ChatGPT) | `ACTION_VIEW` chatgpt.com | adapted |
+| `Super+Shift+P` | Google Photos | `CATEGORY_APP_GALLERY` if present, else menu | adapted |
+| `Super+Shift+/` | Password manager | - | n/a |
+
+If no app handles the intent, the menu opens with the search pre-filled - never a silent no-op.
+
+### 12.15 Mouse
 
 | Input | Action |
 | --- | --- |
-| Left click | Focus/raise window; click bar/menus normally |
-| Left drag title | Move window (snap previews at edges, drop on workspace pill) |
-| Left drag edges/corners | Resize (existing handles) |
-| Double-click title | Maximize / restore |
-| Right-click title | Window menu (existing layout list) |
-| Right-click taskbar/app icon | App/window menu (existing) |
-| Middle-click app icon | Close the app's windows (existing) |
-| Wheel on desktop | Scroll workspace if `Meta` held, else nothing |
+| Left click | Focus/raise |
+| Left drag title | Move (snap previews at edges) |
+| Left drag edges | Resize |
+| Double-click title | Maximize/restore |
+| Right-click title | Window menu |
+| Right-click app icon | App/window menu |
+| Middle-click app icon | Close the app's windows |
+| `Super+left drag` | Move from anywhere in the window |
+| `Super+right drag` | Resize from anywhere |
 | Wheel on bar | Cycle workspaces |
-| Wheel on window title | Cycle windows in the stack (raise next) |
-| `Alt+left drag` | Move from anywhere in the window |
-| `Meta+right drag` | Resize from anywhere |
+| Wheel on title | Cycle windows in the stack |
 | Drag to top edge | Maximize |
 | Drag to left/right edge | Snap half |
 | Drag to corner | Snap quarter |
 | Drag onto a workspace pill | Move to that workspace |
 
-Pointer confinement: the helper binds external mice to the monitor display while docked (existing `mouse`); the
-phone touchpad drives the virtual pointer (`pointer_*`).
+### 12.16 Touchpad gestures
 
-### 12.5 Touch and the phone
+Omarchy uses three- and four-finger swipes for workspaces, window moves, the menu and the Quake console.
+HyperDesk's touchpad gets: three-finger swipe left/right = workspace, three-finger swipe up = menu,
+three-finger tap = middle click, four-finger swipe down = show desktop. Deferred until workspaces exist.
 
-- Phone as touchpad: one finger pointer, tap click, double-tap-hold drag, two-finger scroll, two-finger tap right
-  click (existing).
-- Add gestures: three-finger swipe left/right = workspace, three-finger swipe up = overview, three-finger tap =
-  middle click. Implement on the touchpad's `PadView` (it already tracks fingers).
-- Touchscreen on the monitor (if the display supports it): tap focuses, drag title moves; edge swipe up = overview.
-- The IME: keyboard-on-demand already exists (`autoKeyboard`, `imepolicy`); the palette always brings it up.
+### 12.17 Dispatch
 
-### 12.6 IME handling
+```
+AccessibilityService.onKeyEvent
+  └─ Keymap.match(event)            // exact modifier match, data-driven table
+       ├─ binding found → Actions.run(id), consume
+       └─ no binding → return false (app gets the key)
+```
 
-- The IME is a system window on the phone display by default; HyperDesk hides it from the monitor while docked
-  (existing `imepolicy`).
-- When the focused monitor window has an editable field and no hardware keyboard is attached, the phone's IME
-  appears; typed text goes through the app's normal input connection.
-- The palette uses the same path.
-- Physical keyboard: no IME; `Enter` goes to the app.
+Modes (menu open, overview open, resize mode) are a stack of keymaps; the top one wins; `Esc` pops.
+`Super` tap without a chord opens the menu (Omarchy's logo click analogue). A chord with
+`Super` not in the table is consumed only if it starts a known binding prefix, otherwise passed through -
+Omarchy never steals an app's key without a reason.
+
+### 12.18 Reserved and system keys
+
+The desktop never steals: `Ctrl`-only shortcuts, `Alt`-only shortcuts except `Alt+Tab`/`Alt+F4`/`Alt+Print`,
+media keys, `Print`, and `Ctrl+Alt+Del` (handled specially). Android's own `Home`, `Recents` and `Back` keep
+working (accessibility global actions), and `Esc` means back when no HyperDesk surface is open.
 
 ## 13. Overview and switcher
 
