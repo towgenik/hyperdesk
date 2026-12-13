@@ -7,7 +7,7 @@ set -e
 S=${ANDROID_SERIAL:?set ANDROID_SERIAL}
 A=${ANDROID_HOME:-$HOME/Android/Sdk}/platform-tools/adb
 KEYS=""
-for k in "$@"; do [ "$k" = META ] && k=LEFTMETA; KEYS="$KEYS KEY_$k"; done
+for k in "$@"; do case "$k" in META) k=LEFTMETA;; ALT) k=LEFTALT;; SHIFT) k=LEFTSHIFT;; CTRL) k=LEFTCTRL;; esac; KEYS="$KEYS KEY_$k"; done
 KEYS=${KEYS# }
 PID=$($A -s "$S" shell dumpsys SurfaceFlinger --display-id | awk '/scrcpy/{gsub(/\(/,""); print $2}' | head -1)
 [ -n "$PID" ] || { echo "no scrcpy display"; exit 1; }
@@ -24,7 +24,7 @@ for k in keys: events += ev(k, 1)
 for k in reversed(keys): events += ev(k, 0)
 print(json.dumps({"id": 1, "command": "register", "name": "Test Uinput Keyboard", "vid": 6353, "pid": 11330, "bus": "usb",
                   "configuration": [{"type": "UI_SET_EVBIT", "data": ["EV_KEY"]},
-                                    {"type": "UI_SET_KEYBIT", "data": ["KEY_LEFTMETA", "KEY_SPACE", "KEY_K", "KEY_TAB", "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_1", "KEY_2", "KEY_3", "KEY_T", "KEY_L", "KEY_ESC", "KEY_MINUS", "KEY_EQUAL"]}]}))
+                                    {"type": "UI_SET_KEYBIT", "data": ["KEY_LEFTMETA", "KEY_LEFTALT", "KEY_LEFTSHIFT", "KEY_LEFTCTRL", "KEY_SPACE", "KEY_K", "KEY_TAB", "KEY_LEFT", "KEY_RIGHT", "KEY_UP", "KEY_DOWN", "KEY_1", "KEY_2", "KEY_3", "KEY_T", "KEY_L", "KEY_Q", "KEY_W", "KEY_M", "KEY_F", "KEY_S", "KEY_A", "KEY_COMMA", "KEY_ESC", "KEY_MINUS", "KEY_EQUAL"]}]}))
 print(json.dumps({"id": 1, "command": "delay", "duration": 500}))
 print(json.dumps({"id": 1, "command": "inject", "events": events}))
 print(json.dumps({"id": 1, "command": "delay", "duration": 200}))
