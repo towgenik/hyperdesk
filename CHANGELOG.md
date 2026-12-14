@@ -11,6 +11,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 - Region screenshots: `Super+Shift+Alt+S` freezes the monitor, dims everything outside a dragged
   rectangle (with its size in pixels) and saves only that part to Pictures/Screenshots. Esc or a
   right-click cancels.
+- An overview of the monitor (`Super+Alt+Tab`, GNOME-style): a workspace strip with occupied dots and
+  the current workspace highlighted, and a grid of the active workspace's windows with thumbnails, app
+  icons and titles. Arrows select, `Enter` focuses, `X` or a middle-click closes a window, `Esc` or a
+  click on empty space leaves. Thumbnails are captured once when it opens (at most 12 windows) and
+  fall back to app icons when the helper is offline.
 - A dock at the bottom of the monitor with the apps button, pinned and running apps. It auto-hides once the
   workspace has a window and comes back from the bottom edge; Settings → Display (or `Super+Shift+D`) switches
   it between auto-hide, always and off.

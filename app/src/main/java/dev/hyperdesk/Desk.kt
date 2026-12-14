@@ -591,6 +591,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         hideMenu()
         hideQuick()
         hideTip()
+        hideOverview()
         switchCancel()
         toastWin.hide()
         notifWin.hide()
@@ -717,6 +718,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Float / tile", "Super+T") { toggleFloating() },
         MenuRow("Pop out (all workspaces)", "Super+O") { toggleSticky() },
         MenuRow("Full screen", "Super+F") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
+        MenuRow("Overview", "Super+Alt+Tab") { toggleOverview() },
         MenuRow("Layouts", header = true),
         MenuRow("Next layout", "Super+L") { cycleLayout() },
         MenuRow("Previous layout", "Super+Alt+L") { cycleLayout(back = true) },
@@ -789,6 +791,124 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun switchCancel() {
         switcherWin.hide()
         switcher = emptyList()
+    }
+
+    // ---- overview ----
+
+    var overviewOpen by mutableStateOf(false)
+        private set
+    var overviewItems by mutableStateOf(listOf<OverviewItem>())
+        private set
+    var overviewIndex by mutableStateOf(0)
+        private set
+    private val overviewWin = OverlayWindow(this, focusable = true) { OverviewContent(this) }
+    private val captureOverview = Runnable { if (overviewOpen) captureOverviewShots() }
+
+    fun toggleOverview() = if (overviewOpen) hideOverview() else showOverview()
+
+    fun showOverview() {
+        if (overviewOpen) return
+        dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideTip(); switchCancel()
+        val list = overviewTasks()
+        overviewItems = list.map { OverviewItem(it) }
+        overviewIndex = list.indexOfFirst { it.id == topId }.coerceAtLeast(0)
+        overviewWin.show(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            Gravity.TOP or Gravity.LEFT, 0, 0,
+        )
+        overviewOpen = true
+        // One capture batch per open, once the surface has appeared; windows mid-transition are skipped.
+        ui.postDelayed(captureOverview, 180)
+    }
+
+    fun hideOverview() {
+        if (!overviewOpen) return
+        ui.removeCallbacks(captureOverview)
+        overviewWin.hide()
+        overviewOpen = false
+        overviewItems = emptyList()
+    }
+
+    /** The windows the overview offers: this workspace's, sticky ones included, in tile order. */
+    private fun overviewTasks(): List<Task> {
+        val order = wsOrder[workspace] ?: emptyList()
+        return tasks.filter { workspaceOf(it) == workspace || it.id in sticky }
+            .sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
+    }
+
+    private fun captureOverviewShots() {
+        if (!helper) return
+        // The thumbnail budget: past this the cells keep the icon and title.
+        for (item in overviewItems.take(12)) {
+            // Decor owns a window while it moves it: its snapshot would be half a frame.
+            if (decor.owns(item.task.id)) continue
+            ShellClient.snapshot(item.task.id) { bmp ->
+                if (!overviewOpen || bmp == null) return@snapshot
+                val shot = downscale(bmp).asImageBitmap()
+                overviewItems = overviewItems.map { if (it.task.id == item.task.id) it.copy(shot = shot) else it }
+            }
+        }
+    }
+
+    /**
+     * A smaller copy for the grid. The helper hands back hardware bitmaps, which cannot be drawn on a
+     * software canvas, so the rescale is best effort: the cell scales whatever comes back anyway.
+     */
+    private fun downscale(b: android.graphics.Bitmap): android.graphics.Bitmap {
+        val max = dp(320)
+        if (b.width <= max) return b
+        val h = (b.height.toLong() * max / b.width).toInt().coerceAtLeast(1)
+        return try {
+            android.graphics.Bitmap.createScaledBitmap(b, max, h, true)
+        } catch (_: Exception) {
+            b
+        }
+    }
+
+    fun overviewCols(): Int = when {
+        overviewItems.size <= 1 -> 1
+        overviewItems.size <= 4 -> 2
+        overviewItems.size <= 9 -> 3
+        else -> 4
+    }
+
+    fun overviewMove(dx: Int, dy: Int) {
+        if (overviewItems.isEmpty()) return
+        val step = if (dx != 0) dx else dy * overviewCols()
+        overviewIndex = (overviewIndex + step).coerceIn(0, overviewItems.size - 1)
+    }
+
+    fun overviewFocusSelected() {
+        overviewItems.getOrNull(overviewIndex)?.let { overviewActivate(it.task) }
+    }
+
+    fun overviewCloseSelected() {
+        overviewItems.getOrNull(overviewIndex)?.let { overviewClose(it.task) }
+    }
+
+    fun overviewActivate(t: Task) {
+        if (tasks.none { it.id == t.id }) { removeOverview(t.id); return }
+        hideOverview()
+        activate(t)
+    }
+
+    fun overviewClose(t: Task) {
+        removeOverview(t.id)
+        close(t)
+    }
+
+    private fun removeOverview(id: Int) {
+        overviewItems = overviewItems.filterNot { it.task.id == id }
+        overviewIndex = overviewIndex.coerceIn(0, maxOf(0, overviewItems.size - 1))
+    }
+
+    /**
+     * The strip leaves the overview. A workspace switch re-parks and re-lays out every window, so a
+     * kept-open grid would show thumbnails captured mid-transition; closing keeps one batch per open.
+     */
+    fun overviewToWorkspace(n: Int) {
+        hideOverview()
+        switchWorkspace(n)
     }
 
     // ---- keymap actions ----
@@ -994,6 +1114,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             }
             Keymap.SCREENSHOT -> screenshot()
             Keymap.REGION_SCREENSHOT -> regionScreenshot()
+            Keymap.OVERVIEW -> toggleOverview()
             Keymap.VOICE -> try {
                 svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) { toast("No voice assistant on this phone") }

@@ -52,6 +52,7 @@ object Keymap {
     const val RESIZE = "resize"
     const val SCREENSHOT = "screenshot"
     const val REGION_SCREENSHOT = "region-screenshot"
+    const val OVERVIEW = "overview"
     const val QUICK = "quick-settings"
     const val FLOAT = "float"
     const val LAYOUT = "layout"
@@ -104,6 +105,7 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT_BACK, "Cycle layout back", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_NEXT, "Next workspace"))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_PREV, "Previous workspace", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_TAB, OVERVIEW, "Overview", alt = true))
         for (i in 1..9) {
             add(KeyBinding(KeyEvent.KEYCODE_0 + i, WORKSPACE, "Workspace $i", arg = i))
             add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE, "Move to workspace $i", shift = true, arg = i))

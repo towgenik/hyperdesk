@@ -193,8 +193,8 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         }
         if (down) metaAlone = false
 
-        // Alt+Tab: Tab steps while Alt is held, releasing Alt switches, Esc cancels.
-        if (code == KeyEvent.KEYCODE_TAB && event.isAltPressed) {
+        // Alt+Tab: Tab steps while Alt is held, releasing Alt switches, Esc cancels. (Super+Alt+Tab is the overview.)
+        if (code == KeyEvent.KEYCODE_TAB && event.isAltPressed && !event.isMetaPressed) {
             if (down) d.switchNext(event.isShiftPressed)
             return true
         }
@@ -205,6 +205,18 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         if (code == KeyEvent.KEYCODE_ESCAPE && d.switcherOpen) {
             if (down) d.switchCancel()
             return true
+        }
+        // The overview is modal: arrows pick, Enter focuses, X closes the picked window, Esc leaves.
+        if (d.overviewOpen && down && !event.isAltPressed && !event.isCtrlPressed) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { d.overviewMove(-1, 0); return true }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { d.overviewMove(1, 0); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { d.overviewMove(0, -1); return true }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { d.overviewMove(0, 1); return true }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.overviewFocusSelected(); return true }
+                KeyEvent.KEYCODE_X -> { d.overviewCloseSelected(); return true }
+                KeyEvent.KEYCODE_ESCAPE -> { d.hideOverview(); return true }
+            }
         }
         // The menu takes the arrow keys and Enter, wherever the key came from.
         if (d.menuOpen && down && !event.isMetaPressed && !event.isAltPressed) {
@@ -218,6 +230,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
             when {
                 d.regionOpen -> { d.closeRegion(); return true }
+                d.overviewOpen -> { d.hideOverview(); return true }
                 d.helpOpen -> { d.hideHelp(); return true }
                 d.menuOpen || d.appsOpen -> { d.hideMenu(); return true }
                 d.quickOpen -> { d.hideQuick(); return true }
