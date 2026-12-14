@@ -104,6 +104,25 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - Sprint 6: animations, arrangeable bar, resize policy
+
+Merged into `experimental` (3 commits, not pushed yet):
+
+- **Window animations**: a new window fades and grows its chrome open (120 ms) after the helper commits
+  the bounds; the maximize transition is bar-aware and keeps the title bar/tabs; a "Reduce motion" setting
+  turns it all off. The workspace crossfade was deliberately skipped: it would fade only our chrome while
+  Android moves the real windows.
+- **Arrangeable bar**: the bar can sit at the top or the bottom and every overlay and geometry follows it;
+  widgets are drag-reorderable within their section, persisted and resettable. Left/right edges are
+  documented as unsupported (the strip is horizontal).
+- **Resize policy**: the helper reports each task's declared minimum. A window whose minimum exceeds its
+  tile gets a dashed overflow outline and a one-time OSD with a Float action that writes a rule. When the
+  platform clamps the task anyway it floats at its size instead; a never-float rule or an explicit tile
+  wins. `LayoutEngine.letterbox` has unit tests.
+
+Verified: each branch compiled alone; the merged tree passes all unit tests and `:app:assembleDebug` with
+JDK 17. Still open: runtime verification on a device for this whole wave.
+
 ### 2026-12-14 - Sprint 5: config export, window rules, rebinding, multi-display
 
 Merged into `experimental` (4 commits, not pushed yet):
