@@ -104,6 +104,26 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - Sprint 3: layout tests, scratchpad, clipboard, window groups
+
+Merged into `experimental` (5 commits, not pushed yet):
+
+- **Layout tests**: 37 unit tests for the layout geometry (master-stack, dwindle, grid, monocle, gaps,
+  min-size overflow) at 1080p and ultrawide. They exposed and fixed inverted rects and a crash when the gaps
+  no longer fit the area.
+- **Scratchpad** (`Super+S`, `Super+Alt+S`): one sticky floating window toggled over every workspace. It has
+  its own id instead of reusing the pop-out flag, so `Super+O` does not fight it.
+- **Clipboard** (`Super+A/C/X/V`, `Super+Ctrl+V` history): the history is memory-only. The app captures what
+  Android shares with the focused overlay, and the helper gained a read-only `clip get` that asks the internal
+  IClipboard binder as the shell user (the Shizuku route, suggested by a Gemini consult). Quick settings moved
+  to `Super+Ctrl+A`.
+- **Window groups** (`Super+G`, `Super+Alt+G`, `Super+Alt+Tab`, `Super+Alt+1..5`): a group is one tile with a
+  tab strip in the title bar; inactive tabs are parked like other workspaces. `Super+Alt+Tab` cycles tabs when a
+  group is focused and opens the overview otherwise. Groups are session-only.
+
+Verified: each branch compiled alone; the merged tree passes `:app:testDebugUnitTest` and
+`:app:assembleDebug` with JDK 17. Still open: runtime verification on a device for all of it.
+
 ### 2026-12-14 - Sprint 2: night light, Quake console, screen recording, desktop icons
 
 Merged into `experimental` (4 commits, not pushed yet):
