@@ -104,6 +104,24 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - Sprint 5: config export, window rules, rebinding, multi-display
+
+Merged into `experimental` (4 commits, not pushed yet):
+
+- **Config export/import** (Settings -> Configuration): versioned JSON through SAF, validated and applied to
+  the running desk. The Wireless debugging pairing and the ADB key are never exported. The codec has unit tests.
+- **Window rules** (Settings -> Window rules and the window menu): per-app float/never-float, workspace,
+  remember size, maximize. Defaults float the settings app, installers and permission prompts. The engine
+  (`Rules.kt`) is pure and unit tested.
+- **Rebindable shortcuts** (Settings -> Keyboard shortcuts): every action's chord can be re-recorded. Overrides
+  resolve before the default table, conflicts and phone-owned keys are refused, and Super+K lists the
+  effective map.
+- **Multi-display**: a helper `displays` inventory, move-window-across-extended-displays actions and a
+  mirror-state chip in the bar. Workspace-to-display was not implemented: workspaces are global in the model.
+
+Verified: each branch compiled alone; the merged tree passes all unit tests and `:app:assembleDebug` with
+JDK 17. Still open: runtime verification on a device (the SAF flow, the recorder dialog, a second display).
+
 ### 2026-12-14 - Sprint 4: OSD, colour picker, overview extras, phone transfer
 
 Merged into `experimental` (4 commits, not pushed yet):
