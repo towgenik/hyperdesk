@@ -10,6 +10,7 @@ import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.hyperdesk.shell.ShellClient
 import dev.hyperdesk.shell.Task
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -918,8 +919,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun stop() {
         stopped = true
-        regionBusy = false
+        captureBusy = false
         closeRegion()
+        closePicker()
         dismissPopup()
         hideMenu()
         hideQuick()
@@ -1658,6 +1660,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             }
             Keymap.SCREENSHOT -> screenshot()
             Keymap.REGION_SCREENSHOT -> regionScreenshot()
+            Keymap.COLOUR_PICKER -> colourPicker()
             Keymap.RECORD -> toggleRecording()
             Keymap.OVERVIEW -> toggleOverview()
             Keymap.QUAKE -> toggleQuake()
@@ -2052,58 +2055,98 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }, 250)
     }
 
-    // ---- region screenshot ----
+    // ---- region screenshot and colour picker ----
     //
     // The helper writes the capture into HyperDesk's own external files dir: under scoped storage the app
-    // cannot read the helper's file in Pictures, but its own external files dir is readable. The app shows
-    // the frozen image, crops the dragged rectangle and publishes the crop through MediaStore itself.
+    // cannot read the helper's file in Pictures, but its own external files dir is readable. Both pickers
+    // show the frozen image in a full-screen overlay and read it themselves.
 
-    /** The frozen capture the region picker drags on. */
+    /** The region picker's frozen capture. */
     var regionImage by mutableStateOf<android.graphics.Bitmap?>(null)
         private set
     var regionOpen by mutableStateOf(false)
         private set
     private var regionWin: OverlayWindow? = null
-    private var regionBusy = false
+
+    /** The colour picker's frozen capture. */
+    var pickerImage by mutableStateOf<android.graphics.Bitmap?>(null)
+        private set
+    var pickerOpen by mutableStateOf(false)
+        private set
+    private var pickerWin: OverlayWindow? = null
+
+    private var captureBusy = false
     private var stopped = false
 
     fun regionScreenshot() {
         if (regionOpen) { closeRegion(); return }
-        if (regionBusy) return
-        if (!helper) { toast("Region screenshot needs the helper"); return }
+        if (pickerOpen) closePicker()
+        captureMonitor("Region screenshot") { showRegion(it) }
+    }
+
+    fun colourPicker() {
+        if (pickerOpen) { closePicker(); return }
+        if (regionOpen) closeRegion()
+        captureMonitor("Colour picker") { showPicker(it) }
+    }
+
+    /**
+     * Freeze the monitor for one of the pickers: hide the panels, capture through the helper and decode
+     * the PNG off the main thread. [what] names the feature in the error toasts; [onImage] runs on the
+     * main thread.
+     */
+    private fun captureMonitor(what: String, onImage: (android.graphics.Bitmap) -> Unit) {
+        if (captureBusy) return
+        if (!helper) { toast("$what needs the helper"); return }
         hideQuick(); hideMenu(); hideHelp(); hideThemePicker(); hideClipboard(); dismissPopup()
-        regionBusy = true
+        captureBusy = true
         // Let the panels disappear before the capture.
         ui.postDelayed({
             val dir = svc.getExternalFilesDir(null)
-            if (dir == null) { regionBusy = false; toast("Region screenshot failed"); return@postDelayed }
-            val tmp = java.io.File(dir, "region-shot.png")
+            if (dir == null) { captureBusy = false; toast("$what failed"); return@postDelayed }
+            val tmp = java.io.File(dir, "capture.png")
             ShellClient.request("capture", captureId, tmp.absolutePath) { r ->
-                if (stopped) return@request
-                if (r == null) { regionBusy = false; toast("Region screenshot failed"); return@request }
+                if (stopped) { tmp.delete(); return@request }
+                if (r == null) { captureBusy = false; toast("$what failed"); return@request }
                 // A monitor-sized PNG is tens of megabytes once decoded: keep that off the main thread.
                 Thread {
-                    val bmp = android.graphics.BitmapFactory.decodeFile(tmp.absolutePath)
+                    val bmp = softCopy(android.graphics.BitmapFactory.decodeFile(tmp.absolutePath))
                     tmp.delete()
                     ui.post {
                         if (stopped) { bmp?.recycle(); return@post }
-                        regionBusy = false
-                        if (bmp == null) toast("Region screenshot failed") else showRegion(bmp)
+                        captureBusy = false
+                        if (bmp == null) toast("$what failed") else onImage(bmp)
                     }
                 }.start()
             }
         }, 250)
     }
 
-    private fun showRegion(bmp: android.graphics.Bitmap) {
-        regionImage = bmp
-        val w = OverlayWindow(this, focusable = true) { RegionShotContent(this) }
+    /**
+     * A readable copy of [b]. A hardware-backed bitmap cannot be read pixel by pixel (the colour picker
+     * does) or drawn on a software canvas, so copy those into ARGB_8888 and drop the original.
+     */
+    private fun softCopy(b: android.graphics.Bitmap?): android.graphics.Bitmap? {
+        if (b == null || b.config != android.graphics.Bitmap.Config.HARDWARE) return b
+        val soft = try { b.copy(android.graphics.Bitmap.Config.ARGB_8888, false) } catch (_: Exception) { null } ?: return b
+        b.recycle()
+        return soft
+    }
+
+    /** A full-screen focusable overlay for a frozen capture; null if its window cannot be added. */
+    private fun captureWindow(content: @Composable () -> Unit): OverlayWindow? {
+        val w = OverlayWindow(this, focusable = true, content = content)
         w.show(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             Gravity.TOP or Gravity.LEFT, 0, 0,
         )
-        if (!w.showing) { regionImage = null; toast("Region screenshot failed"); return }
-        regionWin = w
+        return if (w.showing) w else null
+    }
+
+    private fun showRegion(bmp: android.graphics.Bitmap) {
+        regionImage = bmp
+        regionWin = captureWindow { RegionShotContent(this) }
+        if (regionWin == null) { regionImage = null; toast("Region screenshot failed"); return }
         regionOpen = true
     }
 
@@ -2162,6 +2205,31 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             cr.delete(uri, null, null)
             false
         }
+    }
+
+    private fun showPicker(bmp: android.graphics.Bitmap) {
+        pickerImage = bmp
+        pickerWin = captureWindow { ColourPickerContent(this) }
+        if (pickerWin == null) { pickerImage = null; toast("Colour picker failed"); return }
+        pickerOpen = true
+    }
+
+    fun closePicker() {
+        pickerWin?.hide()
+        pickerWin = null
+        pickerOpen = false
+        pickerImage = null
+    }
+
+    /** A click in the colour picker: copy that capture pixel as #RRGGBB and close. */
+    fun pickColour(x: Int, y: Int) {
+        val bmp = pickerImage ?: return
+        val c = try { bmp.getPixel(x.coerceIn(0, bmp.width - 1), y.coerceIn(0, bmp.height - 1)) } catch (_: Exception) { return }
+        val hex = colourHex(c)
+        // The overlay has focus, and Android shares the clipboard with the focused app only: copy before closing.
+        try { clipboard.setPrimaryClip(android.content.ClipData.newPlainText("HyperDesk", hex)) } catch (_: Exception) {}
+        closePicker()
+        toast(hex)
     }
 
     /** Middle-click on a taskbar icon: close every window of that app. */
@@ -2569,6 +2637,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 }
 
 data class BarEntry(val pkg: String, val running: Boolean, val focused: Boolean, val pinned: Boolean)
+
+/** `#RRGGBB` for an ARGB colour int. */
+fun colourHex(c: Int) = String.format(java.util.Locale.US, "#%06X", c and 0xFFFFFF)
 
 class MenuItem(val label: String, val danger: Boolean = false, val action: () -> Unit)
 

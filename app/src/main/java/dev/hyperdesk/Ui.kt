@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -70,6 +71,7 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
@@ -1037,6 +1039,105 @@ fun RegionShotContent(desk: Desk) {
                     .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
             )
+        }
+    }
+}
+
+// ---------------------------------------------------------------- colour picker
+
+/**
+ * Full-screen picker over a frozen capture: the pixel under the pointer is magnified and labelled with
+ * its hex colour, a primary click copies it, right-click or Esc (in DeskService) cancels.
+ */
+@Composable
+fun ColourPickerContent(desk: Desk) {
+    val bmp = desk.pickerImage ?: return
+    val image = remember(bmp) { bmp.asImageBitmap() }
+    var at by remember { mutableStateOf<Offset?>(null) }
+    var view by remember { mutableStateOf(IntSize.Zero) }
+    val p = at
+    val px = if (p != null && view.width > 0) (p.x / view.width * bmp.width).toInt().coerceIn(0, bmp.width - 1) else -1
+    val py = if (p != null && view.height > 0) (p.y / view.height * bmp.height).toInt().coerceIn(0, bmp.height - 1) else -1
+    val pixel = if (px >= 0 && py >= 0) try { bmp.getPixel(px, py) } catch (_: Exception) { null } else null
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onSizeChanged { view = it }
+            .pointerInput(bmp) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull() ?: continue
+                        at = c.position
+                        if (e.type != PointerEventType.Press) continue
+                        when {
+                            e.buttons.isSecondaryPressed -> { desk.closePicker(); return@awaitPointerEventScope }
+                            e.buttons.isPrimaryPressed -> {
+                                c.consume()
+                                desk.pickColour(
+                                    (c.position.x / size.width * bmp.width).roundToInt(),
+                                    (c.position.y / size.height * bmp.height).roundToInt(),
+                                )
+                                return@awaitPointerEventScope
+                            }
+                        }
+                    }
+                }
+            },
+    ) {
+        Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        if (p != null) {
+            Canvas(Modifier.fillMaxSize()) {
+                val x = p.x.coerceIn(0f, size.width)
+                val y = p.y.coerceIn(0f, size.height)
+                drawLine(C.accent, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx())
+                drawLine(C.accent, Offset(0f, y), Offset(size.width, y), 1.dp.toPx())
+            }
+        }
+        if (p != null && pixel != null) {
+            val magnifier = 144.dp
+            val pad = 8.dp
+            val gap = 18.dp
+            val height = magnifier + 24.dp + pad * 2
+            Column(
+                Modifier
+                    .offset {
+                        val x = if (p.x + gap.toPx() + magnifier.toPx() <= view.width) p.x + gap.toPx()
+                            else (p.x - gap.toPx() - magnifier.toPx()).coerceAtLeast(0f)
+                        val y = if (p.y + gap.toPx() + height.toPx() <= view.height) p.y + gap.toPx()
+                            else (p.y - gap.toPx() - height.toPx()).coerceAtLeast(0f)
+                        IntOffset(x.roundToInt(), y.roundToInt())
+                    }
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(C.surface)
+                    .border(1.dp, C.stroke, RoundedCornerShape(8.dp))
+                    .padding(pad),
+            ) {
+                Canvas(Modifier.size(magnifier)) {
+                    // 16 capture pixels across, nearest-neighbour so each one stays a crisp square.
+                    val span = 16
+                    val sx = (px - span / 2).coerceIn(0, (bmp.width - span).coerceAtLeast(0))
+                    val sy = (py - span / 2).coerceIn(0, (bmp.height - span).coerceAtLeast(0))
+                    val sw = minOf(span, bmp.width - sx)
+                    val sh = minOf(span, bmp.height - sy)
+                    drawImage(
+                        image,
+                        srcOffset = IntOffset(sx, sy),
+                        srcSize = IntSize(sw, sh),
+                        dstOffset = IntOffset.Zero,
+                        dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                        filterQuality = FilterQuality.None,
+                    )
+                    val cell = size.width / sw
+                    drawRect(C.accent, Offset((px - sx) * cell, (py - sy) * cell), Size(cell, cell), style = Stroke(1.dp.toPx()))
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(12.dp).background(Color(pixel)))
+                    Spacer(Modifier.width(6.dp))
+                    Label(colourHex(pixel), 12.sp, C.text, FontWeight.Medium)
+                }
+            }
         }
     }
 }

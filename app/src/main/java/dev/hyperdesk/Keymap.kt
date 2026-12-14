@@ -55,6 +55,7 @@ object Keymap {
     const val RESIZE = "resize"
     const val SCREENSHOT = "screenshot"
     const val REGION_SCREENSHOT = "region-screenshot"
+    const val COLOUR_PICKER = "colour-picker"
     const val NIGHT_LIGHT = "night-light"
     const val RECORD = "record"
     const val OVERVIEW = "overview"
@@ -167,6 +168,7 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_R, RECORD, "Record the screen", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_C, SCREENSHOT, "Screenshot", ctrl = true, alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SYSRQ, SCREENSHOT, "Screenshot", meta = false))
+        add(KeyBinding(KeyEvent.KEYCODE_SYSRQ, COLOUR_PICKER, "Pick a colour"))
 
         // ---- clipboard: the universal Ctrl shortcuts, sent to the focused app ----
         add(KeyBinding(KeyEvent.KEYCODE_A, SELECT_ALL, "Select all in the app"))

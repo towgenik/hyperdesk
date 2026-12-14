@@ -8,6 +8,8 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- A colour picker: `Super+Print` freezes the monitor and magnifies the pixel under the pointer with its
+  hex value; a click copies `#RRGGBB` to the clipboard and closes it. Esc or a right-click cancels.
 - Universal clipboard shortcuts: `Super+A/C/X/V` send select all, copy, cut and paste to the focused app
   through the helper. `Super+Ctrl+V` opens a clipboard history panel with the last 20 text entries: click
   or `Enter` pastes one, right-click or × removes it, Clear all empties the list. While the panel is open it
