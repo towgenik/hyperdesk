@@ -463,10 +463,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         unparkedAt.keys.retainAll(ids)
         for (t in tasks) {
             if (t.id in wsOf) continue
+            val rule = Rules.resolve(t.pkg, Prefs.rules)
             val remembered = Prefs.workspaceOf(t.pkg).takeIf { it in 1..wsCount }
-            val ws = if (t.id in minimized && remembered != null) remembered else workspace
+            val ruled = rule?.workspace?.takeIf { it in 1..wsCount }
+            val ws = ruled ?: if (t.id in minimized && remembered != null) remembered else workspace
             wsOf[t.id] = ws
             wsOrder.getOrPut(ws) { ArrayList() }.add(t.id)
+            if (rule?.float == FloatMode.Always) floating.add(t.id)
         }
         // Parked windows found after a restart belong to their workspace, not to "minimized by the user".
         // The scratchpad is the exception: its hidden state is a minimize and must survive a workspace switch.
@@ -545,6 +548,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         for (id in ids) {
             val t = tasks.firstOrNull { it.id == id } ?: continue
             if (t.resizeable || id in floating || id in forceTiled || id in groupOf || id in minimized || id in wsParked) continue
+            if (Rules.resolve(t.pkg, Prefs.rules)?.float == FloatMode.Never) continue
             floating.add(id)
             savedFloat[id] = Rect(t.bounds)
             if (warnedFloat.add(id)) toast("${Apps.get(ctx, t.pkg)?.label ?: t.pkg} can't be resized: kept floating")
@@ -2357,6 +2361,24 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 moveToWorkspace(if (workspaceOf(t) >= wsCount) 1 else workspaceOf(t) + 1, follow = false)
             }
         }
+        // Rules only shape how the app's windows open next; the current window follows along.
+        val rule = Rules.resolve(t.pkg, Prefs.rules)
+        val app = Apps.get(ctx, t.pkg)?.label ?: t.pkg
+        items += MenuItem(if (rule?.float == FloatMode.Always) "Always float this app ✓" else "Always float this app") {
+            Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(float = FloatMode.Always))
+            if (t.id !in floating) toggleFloating(t)
+            toast("$app always floats")
+        }
+        items += MenuItem(if (rule?.float == FloatMode.Never) "Never float this app ✓" else "Never float this app") {
+            Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(float = FloatMode.Never))
+            if (t.id in floating) toggleFloating(t)
+            toast("$app stays tiled")
+        }
+        val here = workspaceOf(t)
+        items += MenuItem(if (rule?.workspace == here) "Open on workspace $here ✓" else "Open on workspace $here") {
+            Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(workspace = here))
+            toast("$app opens on workspace $here")
+        }
         items += MenuItem("New window") { newWindow(t.pkg) }
         items += MenuItem("Move to phone screen") { moveToPhone(t) }
         items += MenuItem("Bring from phone") { openPhonePicker() }
@@ -2463,10 +2485,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             attempts[t.id] = n
             if (n > 8) return
             val keep = t.mode == MODE_WINDOW && onScreen(t.bounds) && t.id !in fresh && t.id !in raiseAgain
-            val tile = if (tilingEnabled && t.id !in floating && t.id !in minimized) tileFor(t) else null
+            val rule = Rules.resolve(t.pkg, Prefs.rules)
+            val byRule = rule?.takeIf { it.float == FloatMode.Always }
+            val tile = if (tilingEnabled && t.id !in floating && t.id !in minimized && byRule == null) tileFor(t) else null
             val target = when {
                 keep -> t.bounds
                 tile != null -> tile
+                rule?.maximize == true -> workArea
+                byRule != null -> ruleBounds(byRule)
                 Prefs.maximized(t.pkg) -> workArea
                 else -> fit(Prefs.bounds(t.pkg) ?: defaultBounds())
             }
@@ -2576,6 +2602,30 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         return Rect(l, t, l + w, t + h)
     }
 
+    /** A centred window over the work area: the opening shape for apps a rule floats. */
+    private fun centerBounds(frac: Float = 0.7f): Rect {
+        val wa = workArea
+        val w = (wa.width() * frac).toInt()
+        val h = (wa.height() * frac).toInt()
+        val l = wa.left + (wa.width() - w) / 2
+        val t = wa.top + (wa.height() - h) / 2
+        return Rect(l, t, l + w, t + h)
+    }
+
+    /** Where a rule-floated window opens: its remembered size, or centred. */
+    private fun ruleBounds(rule: AppRule): Rect =
+        fit((if (rule.remember) Prefs.bounds(rule.pkg) else null) ?: centerBounds())
+
+    /** Where a new window of [pkg] opens, before adoption refines it. */
+    private fun initialBounds(pkg: String): Rect {
+        val rule = Rules.resolve(pkg, Prefs.rules) ?: return fit(Prefs.bounds(pkg) ?: defaultBounds())
+        return when {
+            rule.maximize -> workArea
+            rule.float == FloatMode.Always -> ruleBounds(rule)
+            else -> fit(Prefs.bounds(pkg) ?: defaultBounds())
+        }
+    }
+
     // ---- actions ----
 
     /** Covers the whole work area (our maximize) or the whole display (Xiaomi's own fullscreen). */
@@ -2611,7 +2661,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = ActivityOptions.makeBasic()
         opts.launchDisplayId = id
-        opts.launchBounds = fit(Prefs.bounds(pkg) ?: defaultBounds())
+        opts.launchBounds = initialBounds(pkg)
         try {
             // Ask for multi-window mode up front so the window does not flash in Xiaomi's phone-shaped frame first.
             val bundle = opts.toBundle().apply { putInt("android.activity.windowingMode", MODE_WINDOW) }

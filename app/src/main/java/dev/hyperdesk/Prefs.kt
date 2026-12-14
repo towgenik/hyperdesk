@@ -3,6 +3,8 @@ package dev.hyperdesk
 import android.content.Context
 import android.content.SharedPreferences
 import android.graphics.Rect
+import org.json.JSONArray
+import org.json.JSONObject
 
 object Prefs {
     /** The dock is out of the way while the workspace has windows and slides back in on demand. */
@@ -128,6 +130,57 @@ object Prefs {
     /** Workspace remembered for an app (0 = none yet). */
     fun workspaceOf(pkg: String) = sp.getInt("ws:$pkg", 0)
     fun setWorkspace(pkg: String, ws: Int) = sp.edit().putInt("ws:$pkg", ws).apply()
+
+    // Rules are read on every window refresh, so the decoded list is kept until it changes.
+    private var rulesCache: List<AppRule>? = null
+
+    /** Per-app window rules the user set; the shipped defaults live in [Rules]. */
+    var rules: List<AppRule>
+        get() = rulesCache ?: decodeRules(sp.getString("rules", null)).also { rulesCache = it }
+        set(v) {
+            rulesCache = v
+            sp.edit().putString("rules", encodeRules(v)).apply()
+        }
+
+    fun setRule(rule: AppRule) { rules = Rules.put(rules, rule) }
+    fun deleteRule(pkg: String) { rules = Rules.remove(rules, pkg) }
+    fun resetRules() { rules = emptyList() }
+
+    private fun decodeRules(raw: String?): List<AppRule> {
+        if (raw.isNullOrEmpty()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            (0 until arr.length()).mapNotNull { i ->
+                val o = arr.optJSONObject(i) ?: return@mapNotNull null
+                val pkg = o.optString("pkg").takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+                AppRule(
+                    pkg,
+                    when (o.optString("float")) {
+                        "always" -> FloatMode.Always
+                        "never" -> FloatMode.Never
+                        else -> FloatMode.Default
+                    },
+                    o.optInt("workspace", 0),
+                    o.optBoolean("remember", false),
+                    o.optBoolean("maximize", false),
+                )
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun encodeRules(list: List<AppRule>): String {
+        val arr = JSONArray()
+        for (r in list) arr.put(JSONObject().apply {
+            put("pkg", r.pkg)
+            if (r.float != FloatMode.Default) put("float", if (r.float == FloatMode.Always) "always" else "never")
+            if (r.workspace > 0) put("workspace", r.workspace)
+            if (r.remember) put("remember", true)
+            if (r.maximize) put("maximize", true)
+        })
+        return arr.toString()
+    }
 
     /** Layout of a workspace, as a LayoutKind index. */
     fun wsLayout(ws: Int) = sp.getInt("wsLayout:$ws", LayoutKind.Dwindle.ordinal)

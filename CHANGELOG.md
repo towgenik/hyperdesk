@@ -12,6 +12,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   file through the system file picker, and an imported file is validated and applied to the running desk
   without a restart. The Wireless debugging pairing, its key, window positions, the clipboard and the
   shell history are never exported.
+- Window rules: per-app rules decide how an app's windows open - float or never float, a workspace,
+  remembering the last size, maximize - set in Settings → Window rules (with an app picker, per-action
+  editing, delete and reset to defaults) or from a window's menu ("Always float this app", "Never
+  float", "Open on workspace N"). The settings app, installers and permission prompts float centred
+  by default.
 - A colour picker: `Super+Print` freezes the monitor and magnifies the pixel under the pointer with its
   hex value; a click copies `#RRGGBB` to the clipboard and closes it. Esc or a right-click cancels.
 - Windows can move between the monitor and the phone screen: "Move to phone screen" in a window's

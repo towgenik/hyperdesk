@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
@@ -48,7 +49,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.hyperdesk.shell.ShellClient
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -229,6 +232,11 @@ class MainActivity : ComponentActivity() {
         var autoTouchpad by remember(configVersion) { mutableStateOf(Prefs.autoTouchpad) }
         var autoKeyboard by remember(configVersion) { mutableStateOf(Prefs.autoKeyboard) }
         var notifications by remember(configVersion) { mutableStateOf(Prefs.notifications) }
+        var userRules by remember(configVersion) { mutableStateOf(Prefs.rules) }
+        var ruleEdit by remember { mutableStateOf<String?>(null) }
+        var rulePick by remember { mutableStateOf(false) }
+        var ruleQuery by remember { mutableStateOf("") }
+        var installed by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
         var showPair by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
         var port by remember { mutableStateOf("") }
@@ -247,6 +255,16 @@ class MainActivity : ComponentActivity() {
         // Android picks a new pairing port every time its pairing dialog opens; fill it in when we see it.
         LaunchedEffect(Adb.pairingPort) { if (Adb.pairingPort > 0) { port = Adb.pairingPort.toString(); showPair = true } }
         LaunchedEffect(Adb.status) { if (Adb.status.startsWith("Not paired")) showPair = true }
+        LaunchedEffect(rulePick) {
+            if (!rulePick || installed.isNotEmpty()) return@LaunchedEffect
+            installed = withContext(Dispatchers.IO) {
+                val pm = packageManager
+                pm.getInstalledApplications(0)
+                    .filter { it.packageName != packageName }
+                    .map { it.packageName to pm.getApplicationLabel(it).toString() }
+                    .sortedBy { it.second.lowercase() }
+            }
+        }
 
         Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
@@ -362,6 +380,83 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                Card("Window rules") {
+                    Label(
+                        "How an app's windows open. A rule sets only the first state: once a window is open, moving, resizing or tiling it wins.",
+                        13.sp, C.dim, maxLines = 3,
+                    )
+                    val pkgs = (userRules.map { it.pkg } + Rules.shipped.map { it.pkg }).distinct()
+                    for (pkg in pkgs) {
+                        val rule = Rules.resolve(pkg, userRules) ?: continue
+                        val mine = userRules.any { it.pkg == pkg }
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Label(Apps.get(this@MainActivity, pkg)?.label ?: pkg, 15.sp, C.text)
+                                Label(Rules.summary(rule) + if (mine) "" else " · default", 13.sp, C.dim)
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Pill(if (mine) "Edit" else "Override") { ruleEdit = pkg }
+                            if (mine) {
+                                Spacer(Modifier.width(8.dp))
+                                Pill("Delete") {
+                                    userRules = Rules.remove(userRules, pkg)
+                                    Prefs.rules = userRules
+                                    if (ruleEdit == pkg) ruleEdit = null
+                                }
+                            }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(if (rulePick) "Done adding" else "Add app") { rulePick = !rulePick; ruleQuery = "" }
+                        if (userRules.isNotEmpty()) Pill("Reset to defaults") {
+                            userRules = emptyList()
+                            Prefs.rules = userRules
+                            ruleEdit = null
+                        }
+                    }
+                    if (rulePick) {
+                        Column(
+                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.code).padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.field).padding(horizontal = 12.dp, vertical = 11.dp)) {
+                                if (ruleQuery.isEmpty()) Label("Search apps", 14.sp, C.dim)
+                                BasicTextField(
+                                    ruleQuery, { ruleQuery = it }, Modifier.fillMaxWidth(), singleLine = true,
+                                    textStyle = TextStyle(color = C.text, fontSize = 14.sp), cursorBrush = SolidColor(C.accent),
+                                )
+                            }
+                            val hits = installed.filter {
+                                ruleQuery.isBlank() || it.second.contains(ruleQuery, true) || it.first.contains(ruleQuery, true)
+                            }
+                            if (hits.isEmpty()) Label(if (installed.isEmpty()) "Reading the app list…" else "No app matches", 13.sp, C.dim)
+                            for ((pkg, name) in hits.take(10)) {
+                                HoverBox(Modifier.fillMaxWidth(), onClick = { rulePick = false; ruleQuery = ""; ruleEdit = pkg }) {
+                                    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { Label(name, 14.sp, C.text) }
+                                }
+                            }
+                            if (hits.size > 10) Label("${hits.size - 10} more: keep typing", 12.sp, C.dim)
+                        }
+                    }
+                    ruleEdit?.let { pkg ->
+                        RuleEditor(
+                            pkg, Rules.resolve(pkg, userRules) ?: AppRule(pkg),
+                            hasRule = userRules.any { it.pkg == pkg },
+                            onSave = { r ->
+                                userRules = Rules.put(userRules, r)
+                                Prefs.rules = userRules
+                                ruleEdit = null
+                            },
+                            onDelete = {
+                                userRules = Rules.remove(userRules, pkg)
+                                Prefs.rules = userRules
+                                ruleEdit = null
+                            },
+                            onClose = { ruleEdit = null },
+                        )
+                    }
+                }
+
                 Card("Phone as touchpad") {
                     Label("Use the phone's screen as a touchpad and keyboard for the monitor when no mouse is attached.", 13.sp, C.dim, maxLines = 3)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -465,6 +560,42 @@ class MainActivity : ComponentActivity() {
                         } catch (_: Exception) {}
                     }) { Label("github.com/${BuildConfig.REPO}", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp)) }
                 }
+            }
+        }
+    }
+
+    /** Edits one app's rule: float mode, workspace, remembered size and maximize. */
+    @Composable
+    private fun RuleEditor(
+        pkg: String, start: AppRule, hasRule: Boolean,
+        onSave: (AppRule) -> Unit, onDelete: () -> Unit, onClose: () -> Unit,
+    ) {
+        var draft by remember(pkg) { mutableStateOf(start) }
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.code).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Label(Apps.get(this@MainActivity, pkg)?.label ?: pkg, 15.sp, C.text, FontWeight.Medium)
+            Label("Applies to new windows of this app.", 13.sp, C.dim)
+            Label("Float", 13.sp, C.dim)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for ((mode, name) in listOf(FloatMode.Default to "Default", FloatMode.Always to "Float", FloatMode.Never to "Never")) {
+                    Pill(name, accent = draft.float == mode) { draft = draft.copy(float = mode) }
+                }
+            }
+            Label("Open on workspace", 13.sp, C.dim)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Any", accent = draft.workspace == 0) { draft = draft.copy(workspace = 0) }
+                for (i in 1..Prefs.wsCount) Pill("$i", accent = draft.workspace == i) { draft = draft.copy(workspace = i) }
+            }
+            Toggle("Remember size and position", "A floated window opens where you left it.", draft.remember) {
+                draft = draft.copy(remember = it)
+            }
+            Toggle("Maximize on open", "Fills the desk area.", draft.maximize) { draft = draft.copy(maximize = it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Save", accent = true) { onSave(draft) }
+                Pill("Cancel") { onClose() }
+                if (hasRule) Pill("Delete") { onDelete() }
             }
         }
     }
