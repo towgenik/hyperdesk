@@ -1489,6 +1489,19 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         updateDock()
     }
 
+    /** Re-read the settings an imported configuration changed (Settings → Configuration), without a restart. */
+    fun applyConfig() {
+        C.applyTo(Prefs.themeName, svc)
+        decor.reloadWallpaper()
+        barBackground = Prefs.barBackground
+        if (gapsEnabled != Prefs.gaps) toggleGaps()
+        if (nightLight != Prefs.nightLight) applyNightLight()
+        if (workspace > Prefs.wsCount) switchWorkspace(Prefs.wsCount)
+        applyDockMode(Prefs.dockMode)
+        setTiling(Prefs.tiling)
+        applyScale()
+    }
+
     /** The bottom edge was reached (hover, or a tap on a touch screen): bring the dock in. */
     fun revealDock(on: Boolean) {
         ui.removeCallbacks(hideDock)

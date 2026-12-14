@@ -8,6 +8,10 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- Configuration export and import (Settings → Configuration): every desktop setting goes to one JSON
+  file through the system file picker, and an imported file is validated and applied to the running desk
+  without a restart. The Wireless debugging pairing, its key, window positions, the clipboard and the
+  shell history are never exported.
 - A colour picker: `Super+Print` freezes the monitor and magnifies the pixel under the pointer with its
   hex value; a click copies `#RRGGBB` to the clipboard and closes it. Esc or a right-click cancels.
 - Windows can move between the monitor and the phone screen: "Move to phone screen" in a window's

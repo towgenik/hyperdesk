@@ -142,6 +142,34 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Bumped after an import so the settings rows re-read [Prefs]. */
+    private var configVersion by mutableStateOf(0)
+    private var configStatus by mutableStateOf("")
+    private val exportConfig = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        configStatus = try {
+            val text = Config.encode(ConfigStore.read(photo = true))
+            contentResolver.openOutputStream(uri)?.use { it.write(text.toByteArray()) }
+                ?: throw IllegalStateException("the file could not be opened")
+            "Exported."
+        } catch (e: Exception) {
+            "Export failed: ${e.message}"
+        }
+    }
+    private val importConfig = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        configStatus = try {
+            val text = contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+                ?: throw IllegalStateException("the file could not be opened")
+            ConfigStore.apply(this, Config.decode(text, ConfigStore.read()))
+            applySystemBars()
+            configVersion++
+            "Imported."
+        } catch (e: Exception) {
+            "Import failed: ${e.message}"
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
@@ -187,20 +215,20 @@ class MainActivity : ComponentActivity() {
         var helper by remember { mutableStateOf(ShellClient.connected) }
         var running by remember { mutableStateOf(DeskService.instance != null) }
         var monitor by remember { mutableStateOf<String?>(null) }
-        var autoMouse by remember { mutableStateOf(Prefs.autoMouse) }
-        var panelOff by remember { mutableStateOf(Prefs.panelOff) }
-        var wallpaper by remember { mutableStateOf(Prefs.wallpaper) }
-        var themeId by remember { mutableStateOf(Prefs.themeName) }
-        var tiling by remember { mutableStateOf(Prefs.tiling) }
-        var dockMode by remember { mutableStateOf(Prefs.dockMode) }
-        var scale by remember { mutableStateOf(Prefs.scale) }
-        var dockDnd by remember { mutableStateOf(Prefs.dockDnd) }
+        var autoMouse by remember(configVersion) { mutableStateOf(Prefs.autoMouse) }
+        var panelOff by remember(configVersion) { mutableStateOf(Prefs.panelOff) }
+        var wallpaper by remember(configVersion) { mutableStateOf(Prefs.wallpaper) }
+        var themeId by remember(configVersion) { mutableStateOf(Prefs.themeName) }
+        var tiling by remember(configVersion) { mutableStateOf(Prefs.tiling) }
+        var dockMode by remember(configVersion) { mutableStateOf(Prefs.dockMode) }
+        var scale by remember(configVersion) { mutableStateOf(Prefs.scale) }
+        var dockDnd by remember(configVersion) { mutableStateOf(Prefs.dockDnd) }
         var photoVersion by remember { mutableStateOf(0) }
         onPhotoPicked = { wallpaper = -1; photoVersion++ }
-        val photoPreview = remember(photoVersion, C.dark) { if (Wallpaper.photo.exists()) Wallpaper.render(480, 200, -1).asImageBitmap() else null }
-        var autoTouchpad by remember { mutableStateOf(Prefs.autoTouchpad) }
-        var autoKeyboard by remember { mutableStateOf(Prefs.autoKeyboard) }
-        var notifications by remember { mutableStateOf(Prefs.notifications) }
+        val photoPreview = remember(photoVersion, configVersion, C.dark) { if (Wallpaper.photo.exists()) Wallpaper.render(480, 200, -1).asImageBitmap() else null }
+        var autoTouchpad by remember(configVersion) { mutableStateOf(Prefs.autoTouchpad) }
+        var autoKeyboard by remember(configVersion) { mutableStateOf(Prefs.autoKeyboard) }
+        var notifications by remember(configVersion) { mutableStateOf(Prefs.notifications) }
         var showPair by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
         var port by remember { mutableStateOf("") }
@@ -387,6 +415,22 @@ class MainActivity : ComponentActivity() {
                     Toggle("Turn the phone screen off when docked", "The monitor stays on. Press the power button to bring the phone screen back.", panelOff) {
                         panelOff = it; Prefs.panelOff = it
                     }
+                }
+
+                Card("Configuration") {
+                    Label("Save every desktop setting to one JSON file, or load one from another phone or an older install.", 13.sp, C.dim, maxLines = 3)
+                    Label(
+                        "Included: theme, wallpaper (with your photo), interface size, dock, tiling, window gaps, bar background, " +
+                            "workspace count with its layouts and splits, pinned apps, night light, notifications, mouse binding, " +
+                            "touchpad, keyboard, phone screen, do not disturb and full-size windows.",
+                        13.sp, C.dim, maxLines = 8,
+                    )
+                    Label("Never included: the Wireless debugging pairing and its key, window positions, the clipboard and the shell history.", 13.sp, C.dim, maxLines = 4)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Export", accent = true) { exportConfig.launch("hyperdesk-config.json") }
+                        Pill("Import") { importConfig.launch(arrayOf("application/json", "text/plain")) }
+                    }
+                    if (configStatus.isNotEmpty()) Label(configStatus, 13.sp, C.accent, maxLines = 3)
                 }
 
                 Card("Keyboard shortcuts") {
