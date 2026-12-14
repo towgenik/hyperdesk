@@ -37,6 +37,9 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   right-click (or long-press) on empty desktop space opens a menu with the menu, the apps grid, theme,
   wallpaper, window gaps, dock mode, tiling and HyperDesk settings. Right-clicking an icon offers open,
   pin/unpin, app info and close windows. `Super+Alt+D` opens the desktop menu from the keyboard.
+- A scratchpad (`Super+S`): one window kept floating over every workspace, centred at 60% of the desk.
+  `Super+Alt+S` sends the focused window there (replacing the previous one), `Super+S` shows or hides it
+  through minimize/restore, and closing it empties the scratchpad.
 
 ### Changed
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,

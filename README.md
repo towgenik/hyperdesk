@@ -86,6 +86,8 @@ also revoke it under *Wireless debugging → Paired devices*.
 | Meta+↑ / ↓ | Maximize or restore / minimize |
 | Meta+F or F11 | Full screen |
 | Meta+D | Show the desktop |
+| Meta+S | Scratchpad |
+| Meta+Alt+S | Send the window to the scratchpad |
 | Meta+A | Quick settings |
 | Meta+1 … 9 | Taskbar apps |
 | Meta+Shift+S | Screenshot of the monitor |

@@ -471,7 +471,7 @@ switch(from, to):
   ignore stale responses.
 - Sticky windows stay visible on every workspace.
 - Special workspace `scratchpad` (`Meta+S`): a single floating window toggled over any workspace (calculator, notes,
-  terminal).
+  terminal). `Meta+Alt+S` sends the focused window there; it stays visible on every workspace.
 - Empty workspace: allowed; on switch, show the bar and nothing else.
 
 ### 11.3 What a workspace is not
@@ -559,8 +559,8 @@ Legend: **ported** = same key, same intent, implemented · **adapted** = same in
 | `Super+Shift+Alt+1…9/0` | Move silently | Move without following | deferred |
 | `Super+Tab` / `Super+Shift+Tab` | Next/previous workspace | Next/previous workspace | deferred |
 | `Super+Ctrl+Tab` | Former workspace | Toggle last workspace | deferred |
-| `Super+S` | Scratchpad | Scratchpad window | deferred |
-| `Super+Alt+S` | Move window to scratchpad | Move to scratchpad | deferred |
+| `Super+S` | Scratchpad | Scratchpad window | ported |
+| `Super+Alt+S` | Move window to scratchpad | Move to scratchpad | ported |
 | `Super+grave` | Quake console | Quake console: a shell over the desktop | ported |
 | `Super+Shift+grave` | Move window to Quake | Move to Quake | deferred |
 | `Super+wheel` | Scroll workspaces | Scroll workspaces | deferred |

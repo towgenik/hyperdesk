@@ -79,6 +79,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "cyclelayout" -> cycleLayout(a.getOrNull(1) == "back")
             "float" -> toggleFloating()
             "sticky" -> toggleSticky()
+            "scratchpad" -> toggleScratchpad()
+            "scratchsend" -> sendToScratchpad()
             "tiling" -> setTiling(a.getOrNull(1) != "0")
             "open" -> a.getOrNull(1)?.let(::launch)
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
@@ -92,8 +94,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "state" -> android.util.Log.i(
                 "HyperDesk",
                 "ws=$workspace/$wsCount tiling=$tilingEnabled order=${wsOrder.mapValues { it.value }} " +
-                    "wsOf=$wsOf min=${minimized.keys} wsParked=$wsParked float=$floating focus=${focusedTask()?.id} " +
-                    "tasks=${tasks.map { it.id to it.pkg }} top=$topId",
+                    "wsOf=$wsOf min=${minimized.keys} wsParked=$wsParked float=$floating scratch=$scratchpadId " +
+                    "focus=${focusedTask()?.id} tasks=${tasks.map { it.id to it.pkg }} top=$topId",
             )
         }
     }
@@ -198,6 +200,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val floating = HashSet<Int>()
     /** Popped-out windows (Super+O): floating and visible on every workspace. */
     private val sticky = HashSet<Int>()
+    /**
+     * The scratchpad's one window (Super+S shows/hides it, Super+Alt+S sends the focused window here).
+     * Kept apart from [sticky] on purpose: Super+O is the user's own pin toggle, and the scratchpad must
+     * neither be unpinned by it nor leave a window pinned forever when another window takes its place.
+     * It reuses [floating] for the layout and [minimized] for show/hide, so the overview and the dock
+     * see it like any other window.
+     */
+    private var scratchpadId = -1
     private val savedFloat = HashMap<Int, Rect>()
     /** Windows hidden because they belong to another workspace, with the rectangle to restore. */
     private val wsParked = HashSet<Int>()
@@ -294,6 +304,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toggleFloating(t: Task? = null) {
         val w = t ?: focusedTask() ?: return
+        if (w.id == scratchpadId) { toast("The scratchpad window stays floating"); return }
         if (w.id in floating) {
             floating.remove(w.id)
             forceTiled.add(w.id)
@@ -305,6 +316,55 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             place(w, fit(Prefs.bounds(w.pkg) ?: defaultBounds()))
         }
         toast(if (w.id in floating) "Floating window" else "Tiled window")
+    }
+
+    // ---- scratchpad ----
+    //
+    // Omarchy's special workspace: one floating window that follows every workspace, hidden and shown
+    // as a whole through the same minimize/restore path as any other window.
+
+    /** 60% of the desk, centred: where a window lands when it is sent to the scratchpad. */
+    private fun scratchpadRect(): Rect {
+        val wa = workArea
+        val w = (wa.width() * 0.6f).toInt()
+        val h = (wa.height() * 0.6f).toInt()
+        val l = wa.left + (wa.width() - w) / 2
+        val t = wa.top + (wa.height() - h) / 2
+        return Rect(l, t, l + w, t + h)
+    }
+
+    fun toggleScratchpad() {
+        val t = tasks.firstOrNull { it.id == scratchpadId }
+        if (t == null) {
+            // No placeholder window: an empty scratchpad is just a toast telling how to fill it.
+            scratchpadId = -1
+            toast("Scratchpad is empty. Send a window here with Super+Alt+S")
+            return
+        }
+        if (t.id in minimized) showScratchpad(t, minimized[t.id] ?: Rect(t.bounds)) else minimize(t)
+    }
+
+    fun sendToScratchpad(t: Task? = null) {
+        val w = t ?: focusedTask() ?: return
+        if (fullscreenId == w.id) exitFullscreen()
+        scratchpadId = w.id
+        floating.add(w.id)
+        forceTiled.remove(w.id)
+        showScratchpad(w, scratchpadRect())
+        requestLayout()
+        toast("Sent to the scratchpad")
+    }
+
+    /** Put [t] on screen at [r] with a raw resize (like park/unpark), so the app keeps its remembered size. */
+    private fun showScratchpad(t: Task, r: Rect) {
+        minimized.remove(t.id)
+        wsParked.remove(t.id)
+        savedWs.remove(t.id)
+        // The resize is asynchronous: do not let refresh() take the old off-screen bounds for a minimize.
+        unparkedAt[t.id] = android.os.SystemClock.uptimeMillis()
+        ShellClient.request("resize", t.id, *rectArgs(fit(r)))
+        ShellClient.request("focus", t.id)
+        svc.scheduleRefresh(60)
     }
 
     fun focusDir(dx: Int, dy: Int) {
@@ -356,6 +416,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         floating.retainAll(ids)
         savedFloat.keys.retainAll(ids)
         sticky.retainAll(ids)
+        if (scratchpadId != -1 && scratchpadId !in ids) scratchpadId = -1
         wsParked.retainAll(ids)
         savedWs.keys.retainAll(ids)
         unparkedAt.keys.retainAll(ids)
@@ -367,8 +428,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             wsOrder.getOrPut(ws) { ArrayList() }.add(t.id)
         }
         // Parked windows found after a restart belong to their workspace, not to "minimized by the user".
+        // The scratchpad is the exception: its hidden state is a minimize and must survive a workspace switch.
         for (t in tasks) {
-            if (workspaceOf(t) != workspace && t.id in minimized && t.id !in wsParked) {
+            if (workspaceOf(t) != workspace && t.id != scratchpadId && t.id in minimized && t.id !in wsParked) {
                 savedWs[t.id] = minimized.remove(t.id) ?: Rect(t.bounds)
                 wsParked.add(t.id)
             }
@@ -405,7 +467,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (kind == LayoutKind.Floating) return emptyList()
         val ids = wsOrder[workspace] ?: return emptyList()
         val list = ids.mapNotNull { id -> tasks.firstOrNull { it.id == id } }
-            .filter { it.id !in minimized && it.id !in floating && it.visible && it.id != fullscreenId }
+            .filter { it.id !in minimized && it.id !in floating && it.id != scratchpadId && it.visible && it.id != fullscreenId }
         if (list.isEmpty()) return emptyList()
         val frames = LayoutEngine.layout(
             kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
@@ -437,12 +499,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** True when the layout owns this window's rectangle, so Decor draws no title bar for it. */
     fun isTiled(id: Int): Boolean =
-        tilingEnabled && id !in floating && id !in minimized && id !in wsParked &&
+        tilingEnabled && id != scratchpadId && id !in floating && id !in minimized && id !in wsParked &&
             LayoutKind.of(Prefs.wsLayout(workspace)) != LayoutKind.Floating &&
             wsOrder[workspace]?.contains(id) == true
 
     private fun parkWs(t: Task) {
-        if (t.id in wsParked || t.id in sticky) return
+        // The scratchpad window is at home on every workspace.
+        if (t.id in wsParked || t.id in sticky || t.id == scratchpadId) return
         wsParked.add(t.id)
         savedWs[t.id] = Rect(t.bounds)
         val y = screen.height() + dp(200)
@@ -761,6 +824,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Workspaces", header = true),
         MenuRow("Next workspace", "Super+Tab") { switchWorkspace(if (workspace >= wsCount) 1 else workspace + 1) },
         MenuRow("Move window to next workspace", "Super+Shift+2") { moveToWorkspace(if (workspace >= wsCount) 1 else workspace + 1, follow = false) },
+        MenuRow("Scratchpad", "Super+S") { toggleScratchpad() },
+        MenuRow("Send window to scratchpad", "Super+Alt+S") { sendToScratchpad() },
         MenuRow("Appearance", header = true),
         MenuRow("Theme: ${C.theme.name}", "Super+Ctrl+T") { showThemePicker() },
         MenuRow("Wallpaper", "Super+Ctrl+W") { cycleWallpaper() },
@@ -866,10 +931,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         overviewItems = emptyList()
     }
 
-    /** The windows the overview offers: this workspace's, sticky ones included, in tile order. */
+    /** The windows the overview offers: this workspace's, sticky ones and the scratchpad included, in tile order. */
     private fun overviewTasks(): List<Task> {
         val order = wsOrder[workspace] ?: emptyList()
-        return tasks.filter { workspaceOf(it) == workspace || it.id in sticky }
+        return tasks.filter { workspaceOf(it) == workspace || it.id in sticky || it.id == scratchpadId }
             .sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     }
 
@@ -1369,6 +1434,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.LAYOUT_BACK -> cycleLayout(back = true)
             Keymap.FLOAT -> toggleFloating()
             Keymap.STICKY -> toggleSticky()
+            Keymap.SCRATCHPAD -> toggleScratchpad()
+            Keymap.SCRATCHPAD_SEND -> sendToScratchpad()
             Keymap.TOGGLE_GAPS -> toggleGaps()
             Keymap.FULLSCREEN_DESK -> toggleFullscreenDesk()
         }
