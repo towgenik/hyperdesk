@@ -52,6 +52,10 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 - A scratchpad (`Super+S`): one window kept floating over every workspace, centred at 60% of the desk.
   `Super+Alt+S` sends the focused window there (replacing the previous one), `Super+S` shows or hides it
   through minimize/restore, and closing it empties the scratchpad.
+- An on-screen display for state changes: switching workspace, layout, dock mode, theme, interface size,
+  night light and recording start/stop flash a short pill at the bottom centre of the monitor (above the
+  dock) for 1.2 s. Newer changes replace the pill instead of stacking, and it never takes clicks. Messages
+  that are not state changes (errors, the saved recording's path) keep the top toast.
 
 ### Changed
 - Quick settings moved from `Super+A` to `Super+Ctrl+A` (Omarchy's audio-panel key): `Super+A/C/X/V` are

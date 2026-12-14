@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import android.view.Gravity
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.roundToInt
 
@@ -181,6 +182,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
     private companion object {
         const val MODE_WINDOW = 6
+        const val OSD_MS = 1200L
         const val QUAKE_MAX_LINES = 500
         const val QUAKE_MAX_LINE = 2000
         const val QUAKE_HISTORY = 50
@@ -268,6 +270,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (wanted != null) ShellClient.request("focus", wanted.id)
         updateDock()
         updateDesktop()
+        showOsd("Workspace", badge = "$target")
         svc.scheduleRefresh(80)
     }
 
@@ -298,7 +301,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val next = LayoutKind.next(LayoutKind.of(Prefs.wsLayout(workspace)), back)
         Prefs.setWsLayout(workspace, next.ordinal)
         layoutNow()
-        toast("Layout: ${next.label}")
+        showOsd("Layout: ${next.label}", icon = Icon.Layout)
     }
 
     /** Super+-/= in a tiled workspace moves the master split instead of resizing one window. */
@@ -791,6 +794,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     var toastText by mutableStateOf("")
         private set
     private val toastWin = OverlayWindow(this, focusable = false, touchable = false) { ToastContent(toastText) }
+    // On-screen display for state changes (workspace, layout, dock, theme, size, night light, recording).
+    // One window: newer content replaces the pill instead of stacking, and the timer restarts.
+    var osd by mutableStateOf<Osd?>(null)
+        private set
+    private val osdWin = OverlayWindow(this, focusable = false, touchable = false) { OsdContent(osd) }
+    private val hideOsd = Runnable { osdWin.hide(); osd = null }
     var tipText by mutableStateOf("")
         private set
     private var tipWin: OverlayWindow? = null
@@ -920,6 +929,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         hideQuake()
         switchCancel()
         toastWin.hide()
+        osdWin.hide()
         notifWin.hide()
         callWin.hide()
         callNotif = null
@@ -1405,7 +1415,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun cycleDock() {
         applyDockMode((dockMode + 1) % 3)
-        toast("Dock: ${dockLabel()}")
+        showOsd("Dock: ${dockLabel()}", icon = Icon.Dock)
     }
 
     fun applyDockMode(mode: Int) {
@@ -1583,10 +1593,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun cycleTheme() {
         val ids = Themes.all.map { it.id } + Themes.DYNAMIC
-        val next = ids[(ids.indexOf(C.theme.id) + 1).mod(ids.size)]
-        C.applyTo(next, svc)
+        applyTheme(ids[(ids.indexOf(C.theme.id) + 1).mod(ids.size)])
+    }
+
+    /** Switch the theme from anywhere on the desk (the cycle key, the theme picker) with one OSD. */
+    fun applyTheme(id: String) {
+        C.applyTo(id, svc)
         decor.reloadWallpaper()
-        toast("Theme: ${C.theme.name}")
+        showOsd("Theme: ${C.theme.name}")
     }
 
     fun cycleWallpaper() {
@@ -1602,7 +1616,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val next = steps[(i + dir).coerceIn(0, steps.size - 1)]
         if (next == Prefs.scale) return
         Prefs.scale = next
-        toast("Interface size: $next%")
+        showOsd("Interface size: $next%", level = (next - 70) / 130f)
         applyScale()
     }
 
@@ -1788,6 +1802,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleNightLight() {
         Prefs.nightLight = !nightLight
         applyNightLight()
+        showOsd(if (nightLight) "Night light on" else "Night light off", icon = Icon.Moon)
     }
 
     /** Show or drop the monitor's warm tint. The overlay is built on this desk's display context, never the phone. */
@@ -1916,6 +1931,22 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private val hideToast = Runnable { toastWin.hide() }
 
+    /**
+     * Flash a state change in the OSD. A second call replaces the pill and restarts its timer, so a burst
+     * of changes (Super+3, Super+L) never leaves stale content behind.
+     */
+    fun showOsd(text: String, icon: Icon? = null, badge: String? = null, level: Float? = null, tint: Color = C.accent) {
+        osd = Osd(text, icon, badge, level, tint)
+        // Bottom centre, clear of the dock: the top of the monitor belongs to the bar, toasts and
+        // notification banners, and the bottom is where a media/volume-style OSD is expected.
+        osdWin.show(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(72),
+        )
+        ui.removeCallbacks(hideOsd)
+        ui.postDelayed(hideOsd, OSD_MS)
+    }
+
     fun showTip(anchorX: Int, text: String, pkg: String? = null, fromBottom: Boolean = false) {
         hideTip()
         if (popup != null || menuOpen || appsOpen) return
@@ -1983,6 +2014,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ui.removeCallbacks(recordCheck)
         if (recordingPath != null) {
             recordStopping = true
+            showOsd("Stopping recording", icon = Icon.Record, tint = C.danger)
             // The helper waits for the MP4 to be finalized: that runs on its own thread, never here.
             ShellClient.requestSlow("record", "stop") { r ->
                 recordStopping = false
@@ -2006,12 +2038,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 if (a == null) { toast("Recording needs the helper"); return@request }
                 if (a.getOrNull(0) != "started" && a.getOrNull(0) != "recording") { toast("Recording failed"); return@request }
                 recordingPath = a.getOrNull(1)
-                toast(
+                showOsd(
                     when {
                         a[0] == "recording" -> "Already recording"
                         a.getOrNull(3) == "phone" -> "Recording the phone screen"
                         else -> "Recording the monitor"
                     },
+                    icon = Icon.Record, tint = C.danger,
                 )
                 ui.removeCallbacks(recordCheck)
                 ui.postDelayed(recordCheck, 5000L)

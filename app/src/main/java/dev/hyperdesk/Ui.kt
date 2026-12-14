@@ -189,7 +189,7 @@ fun Appear(origin: TransformOrigin = TransformOrigin(0.5f, 1f), content: @Compos
     ) { content() }
 }
 
-enum class Icon { Wifi, Bluetooth, Phone, Camera, Record, Volume, Gear, Prev, Play, Next, Search, Globe, Equals, Moon }
+enum class Icon { Wifi, Bluetooth, Phone, Camera, Record, Volume, Gear, Prev, Play, Next, Search, Globe, Equals, Layout, Dock, Moon }
 
 /** Small line icons drawn in code, so they stay crisp at any density and need no assets. */
 @Composable
@@ -245,6 +245,21 @@ fun Glyph(icon: Icon, color: Color, size: Dp = 18.dp) = Canvas(Modifier.size(siz
             line(0.1f, 0.5f, 0.9f, 0.5f)
         }
         Icon.Equals -> { line(0.2f, 0.38f, 0.8f, 0.38f); line(0.2f, 0.62f, 0.8f, 0.62f) }
+        Icon.Layout -> {
+            // Four tiles with a gap, the arrangement every tiling layout descends from.
+            val r = w * 0.32f
+            val gap = w * 0.14f
+            for ((x, y) in listOf(0f to 0f, 1f to 0f, 0f to 1f, 1f to 1f)) {
+                drawRoundRect(
+                    color, Offset(w * 0.1f + x * (r + gap), h * 0.1f + y * (r + gap)), Size(r, r),
+                    CornerRadius(w * 0.05f), style = st,
+                )
+            }
+        }
+        Icon.Dock -> {
+            drawRoundRect(color, Offset(w * 0.08f, h * 0.12f), Size(w * 0.84f, h * 0.76f), CornerRadius(w * 0.14f), style = st)
+            drawRoundRect(color, Offset(w * 0.2f, h * 0.64f), Size(w * 0.6f, h * 0.12f), CornerRadius(w * 0.06f))
+        }
         Icon.Moon -> {
             // A crescent: the outer disc with a smaller disc bitten out of its top right.
             drawPath(
@@ -1036,6 +1051,51 @@ fun ToastContent(text: String) {
     }
 }
 
+/**
+ * One OSD line: the state change in words plus a single indicator - a badge (workspace number), an
+ * icon, a level bar, or an accent dot for changes that have no picture of their own.
+ */
+data class Osd(
+    val text: String,
+    val icon: Icon? = null,
+    val badge: String? = null,
+    val level: Float? = null,
+    val tint: Color = C.accent,
+)
+
+@Composable
+fun OsdContent(osd: Osd?) {
+    if (osd == null) return
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        Modifier.clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val badge = osd.badge
+        val icon = osd.icon
+        val level = osd.level
+        when {
+            badge != null -> Box(
+                Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(osd.tint),
+                contentAlignment = Alignment.Center,
+            ) { Label(badge, 14.sp, C.onAccent, FontWeight.SemiBold) }
+            icon != null -> Glyph(icon, osd.tint, 20.dp)
+            level != null -> LevelBar(level)
+            else -> Box(Modifier.size(9.dp).clip(CircleShape).background(osd.tint))
+        }
+        Spacer(Modifier.width(10.dp))
+        Label(osd.text, 13.sp, C.text, FontWeight.Medium)
+    }
+}
+
+/** A small bar for values that move in steps: interface size now, media volume if the desk ever gets it. */
+@Composable
+private fun LevelBar(level: Float) {
+    Box(Modifier.width(40.dp).height(5.dp).clip(RoundedCornerShape(3.dp)).background(C.stroke)) {
+        Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f, 1f)).background(C.accent))
+    }
+}
+
 @Composable
 fun TipContent(text: String, preview: androidx.compose.ui.graphics.ImageBitmap? = null) {
     val shape = RoundedCornerShape(if (preview != null) 12.dp else 8.dp)
@@ -1428,8 +1488,7 @@ fun ThemePickerContent(desk: Desk) {
         Spacer(Modifier.height(14.dp))
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             ThemePicker(C.theme.id) { id ->
-                C.applyTo(id, desk.svc)
-                desk.decor.reloadWallpaper()
+                desk.applyTheme(id)
                 desk.hideThemePicker()
             }
         }
