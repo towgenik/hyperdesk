@@ -52,6 +52,7 @@ object Keymap {
     const val RESIZE = "resize"
     const val SCREENSHOT = "screenshot"
     const val REGION_SCREENSHOT = "region-screenshot"
+    const val NIGHT_LIGHT = "night-light"
     const val OVERVIEW = "overview"
     const val QUICK = "quick-settings"
     const val FLOAT = "float"
@@ -132,6 +133,7 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_SLASH, SCALE_UP, "Interface size up"))
         add(KeyBinding(KeyEvent.KEYCODE_SLASH, SCALE_DOWN, "Interface size down", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SPACE, TOGGLE_BAR, "Toggle the top bar", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_N, NIGHT_LIGHT, "Night light", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_D, DOCK, "Dock: auto / always / off", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_DEL, TOGGLE_GAPS, "Toggle window gaps", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_F, FULLSCREEN_DESK, "Full screen desktop", ctrl = true, alt = true))

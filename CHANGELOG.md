@@ -24,6 +24,9 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   banner without buttons opens the call app when tapped.
 - Dock polish: hovering an icon shows its label just above the dock (with a window preview when the app is
   running), and pinned icons can be dragged into a new order, which the dock remembers.
+- Night light: a warm amber tint over the monitor, toggled from quick settings or `Super+Shift+N` and kept
+  across restarts. It is a 12% non-touchable overlay, so it only shades the monitor (the phone's own night
+  display is left alone) and it goes away with the desk.
 
 ### Changed
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,

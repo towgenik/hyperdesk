@@ -78,6 +78,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.layout.onSizeChanged
 import android.media.AudioManager
 import android.view.KeyEvent
@@ -181,7 +182,7 @@ fun Appear(origin: TransformOrigin = TransformOrigin(0.5f, 1f), content: @Compos
     ) { content() }
 }
 
-enum class Icon { Wifi, Bluetooth, Phone, Camera, Volume, Gear, Prev, Play, Next, Search, Globe, Equals }
+enum class Icon { Wifi, Bluetooth, Phone, Camera, Volume, Gear, Prev, Play, Next, Search, Globe, Equals, Moon }
 
 /** Small line icons drawn in code, so they stay crisp at any density and need no assets. */
 @Composable
@@ -233,6 +234,17 @@ fun Glyph(icon: Icon, color: Color, size: Dp = 18.dp) = Canvas(Modifier.size(siz
             line(0.1f, 0.5f, 0.9f, 0.5f)
         }
         Icon.Equals -> { line(0.2f, 0.38f, 0.8f, 0.38f); line(0.2f, 0.62f, 0.8f, 0.62f) }
+        Icon.Moon -> {
+            // A crescent: the outer disc with a smaller disc bitten out of its top right.
+            drawPath(
+                Path().apply {
+                    fillType = PathFillType.EvenOdd
+                    addOval(Rect(Offset(w * 0.08f, h * 0.08f), Size(w * 0.84f, h * 0.84f)))
+                    addOval(Rect(Offset(w * 0.44f, h * 0.16f), Size(w * 0.4f, h * 0.4f)))
+                },
+                color,
+            )
+        }
         Icon.Search -> { drawCircle(color, w * 0.28f, Offset(w * 0.43f, h * 0.43f), style = st); line(0.64f, 0.64f, 0.88f, 0.88f) }
     }
 }
@@ -995,6 +1007,18 @@ private fun CallAction(action: Notif.Action, onClick: () -> Unit) {
 
 // ---------------------------------------------------------------- quick settings
 
+/** The night-light tint: warm amber at 12%, enough to take the blue out without washing the desktop out. */
+private val NightTint = Color(0xFFFFB300).copy(alpha = 0.12f)
+
+/**
+ * The monitor's night light. It is drawn by a non-touchable full-screen overlay on the desk's own
+ * display, so it shades the monitor and nothing else.
+ */
+@Composable
+fun NightLightTint() {
+    Box(Modifier.fillMaxSize().background(NightTint))
+}
+
 @Composable
 fun QuickPanelContent(desk: Desk) {
     val ctx = LocalContext.current
@@ -1051,6 +1075,10 @@ fun QuickPanelContent(desk: Desk) {
                     Tile(Modifier.weight(1f), Icon.Phone, "Phone screen", !desk.panelOff) { desk.setPanel(desk.panelOff) }
                     Tile(Modifier.weight(1f), Icon.Camera, "Screenshot", false) { desk.screenshot() }
                 }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Tile(Modifier.weight(1f), Icon.Moon, "Night light", desk.nightLight) { desk.toggleNightLight() }
             }
 
             Row(

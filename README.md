@@ -19,7 +19,8 @@ phone, or becomes the touchpad and keyboard.
 - **Exclusive full screen** for games and remote-desktop apps (Meta+F or F11).
 - **Taskbar** with pinned and running apps, window previews on hover, clock and battery.
 - **Start menu** with search across apps, phone settings, sums and the web.
-- **Quick settings**: Wi-Fi, Bluetooth, volume, media controls, phone screen, screenshot, and your notifications.
+- **Quick settings**: Wi-Fi, Bluetooth, volume, media controls, phone screen, screenshot, night light and your
+  notifications.
 - **Notifications** from the phone appear on the monitor.
 - **Keyboard shortcuts**: Alt+Tab with previews, Meta for the start menu, Meta+arrows to snap, Meta+1…9 for
   taskbar apps, Alt+F4 to close.
@@ -89,6 +90,7 @@ also revoke it under *Wireless debugging → Paired devices*.
 | Meta+1 … 9 | Taskbar apps |
 | Meta+Shift+S | Screenshot of the monitor |
 | Meta+Shift+Alt+S | Region screenshot |
+| Meta+Shift+N | Night light |
 | Alt+F4 | Close the window |
 
 ## Troubleshooting

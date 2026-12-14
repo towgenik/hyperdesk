@@ -57,7 +57,7 @@ Status key: **Done** = built and seen working · **Built** = implemented, not ye
 | Universal search (apps, settings, calculator, web) | Built | Files are not searched. Untested by hand. |
 | Clipboard history | Planned | Android does not let a background app read the clipboard; needs a workaround. |
 | Region screenshot and screen recording | Planned | |
-| Night light | Planned | |
+| Night light | Built | A warm 12% amber overlay on the monitor only (non-touchable), toggled from quick settings or `Super+Shift+N` and remembered. The system night display is phone-wide, so it is not used. |
 
 ## Phone and dock
 

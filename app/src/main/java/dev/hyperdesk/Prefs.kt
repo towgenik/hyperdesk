@@ -44,6 +44,11 @@ object Prefs {
         get() = sp.getBoolean("panelOff", false)
         set(v) = sp.edit().putBoolean("panelOff", v).apply()
 
+    /** Keep the warm night-light tint over the monitor. */
+    var nightLight: Boolean
+        get() = sp.getBoolean("nightLight", false)
+        set(v) = sp.edit().putBoolean("nightLight", v).apply()
+
     /** True while we are the ones holding Xiaomi's window dots off, so we know to turn them back on. */
     var dotsManaged: Boolean
         get() = sp.getBoolean("dotsManaged", false)

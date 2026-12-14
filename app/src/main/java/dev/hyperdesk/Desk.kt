@@ -84,6 +84,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
             "theme" -> { C.applyTo(a.getOrNull(1) ?: Themes.DEFAULT, svc); decor.reloadWallpaper() }
             "dock" -> a.getOrNull(1)?.toIntOrNull()?.let(::applyDockMode) ?: cycleDock()
+            "nightlight" -> if (a.getOrNull(1) == null) toggleNightLight() else { Prefs.nightLight = a[1] == "1"; applyNightLight() }
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "state" -> android.util.Log.i(
@@ -488,6 +489,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     // Quick settings, toast, tooltip
     var quickOpen by mutableStateOf(false)
         private set
+
+    // Night light: a warm wash over the monitor only, drawn by a non-touchable overlay. Android's own
+    // night display is a phone-wide setting (ColorDisplayManager has no per-display API) that also
+    // tints the phone panel and outlives the desk, so the monitor gets its own tint instead.
+    var nightLight by mutableStateOf(Prefs.nightLight)
+        private set
+    private val nightWin = OverlayWindow(this, focusable = false, touchable = false) { NightLightTint() }
+
     private val quickWin = OverlayWindow(this, focusable = false, onOutside = { hideQuick() }) { QuickPanelContent(this) }
     var toastText by mutableStateOf("")
         private set
@@ -526,6 +535,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         applyScale()
         setMonitorIme(true)
         setDockDnd(true)
+        applyNightLight()
         refresh()
     }
 
@@ -606,6 +616,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         taskbar.hide()
         dockWin.hide()
         dockEdge.hide()
+        nightWin.hide()
         setXiaomiDots(true)
         ShellClient.request("mouse", -1)
         ShellClient.request("pointer_stop")
@@ -1101,6 +1112,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.FULLSCREEN -> if (fullscreenId != -1) exitFullscreen() else t?.let { toggleFullscreen(it) }
             Keymap.TOGGLE_BAR -> toggleBar()
             Keymap.DOCK -> cycleDock()
+            Keymap.NIGHT_LIGHT -> toggleNightLight()
             Keymap.NOTIFICATIONS -> toggleQuick()
             Keymap.CLEAR_NOTIFICATIONS -> Notifs.clear()
             Keymap.DISMISS_NOTIFICATION -> Notifs.list.firstOrNull()?.let { Notifs.dismiss(it) }
@@ -1238,6 +1250,24 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private fun loadPreviews(list: List<Task>) {
         for (t in list) ShellClient.snapshot(t.id) { bmp ->
             if (bmp != null) previews = previews + (t.id to bmp.asImageBitmap())
+        }
+    }
+
+    fun toggleNightLight() {
+        Prefs.nightLight = !nightLight
+        applyNightLight()
+    }
+
+    /** Show or drop the monitor's warm tint. The overlay is built on this desk's display context, never the phone. */
+    private fun applyNightLight() {
+        nightLight = Prefs.nightLight
+        if (nightLight) {
+            nightWin.show(
+                WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+                Gravity.TOP or Gravity.LEFT, 0, 0,
+            )
+        } else {
+            nightWin.hide()
         }
     }
 
