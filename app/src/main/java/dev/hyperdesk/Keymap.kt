@@ -118,6 +118,9 @@ object Keymap {
     const val GROUP_TAB = "group-tab"
     const val PHONE_SEND = "phone-send"
     const val PHONE_PULL = "phone-pull"
+    const val DISPLAY_NEXT = "display-next"
+    const val DISPLAY_PREV = "display-prev"
+    const val DISPLAY_CYCLE = "display-cycle"
 
     private const val MINUS = KeyEvent.KEYCODE_MINUS
     private const val EQUALS = KeyEvent.KEYCODE_EQUALS
@@ -178,6 +181,11 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_O, STICKY, "Pop out (all workspaces)"))
         add(KeyBinding(KeyEvent.KEYCODE_P, PHONE_SEND, "Send window to the phone"))
         add(KeyBinding(KeyEvent.KEYCODE_P, PHONE_PULL, "Bring a window from the phone", shift = true))
+        // Displays: the focused window cycles through the extended ones. Ctrl+Alt+Tab is Omarchy's
+        // cycle-monitors chord; with one desk it is the same move to the next display.
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_RIGHT, DISPLAY_NEXT, "Move window to next display", shift = true, ctrl = true))
+        add(KeyBinding(KeyEvent.KEYCODE_DPAD_LEFT, DISPLAY_PREV, "Move window to previous display", shift = true, ctrl = true))
+        add(KeyBinding(KeyEvent.KEYCODE_TAB, DISPLAY_CYCLE, "Cycle displays", meta = false, ctrl = true, alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_S, SCRATCHPAD, "Scratchpad"))
         add(KeyBinding(KeyEvent.KEYCODE_S, SCRATCHPAD_SEND, "Send to scratchpad", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT, "Cycle layout"))

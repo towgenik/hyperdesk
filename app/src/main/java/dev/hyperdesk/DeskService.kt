@@ -100,7 +100,11 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         handler.removeCallbacks(tick)
         if (monitor != null) handler.postDelayed(tick, 2500)
         val current = desk
-        if (current?.id == target?.displayId) return
+        if (current?.id == target?.displayId) {
+            // A display was added or removed: keep the desk's display inventory current.
+            current?.refreshDisplays()
+            return
+        }
         current?.stop()
         desk = null
         if (target != null) {
@@ -226,8 +230,9 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             return false
         }
 
-        // Alt+Tab: Tab steps while Alt is held, releasing Alt switches, Esc cancels. (Super+Alt+Tab is the overview.)
-        if (code == KeyEvent.KEYCODE_TAB && event.isAltPressed && !event.isMetaPressed) {
+        // Alt+Tab: Tab steps while Alt is held, releasing Alt switches, Esc cancels. (Super+Alt+Tab is the overview;
+        // Ctrl+Alt+Tab is the display cycle, so Ctrl is left to the keymap.)
+        if (code == KeyEvent.KEYCODE_TAB && event.isAltPressed && !event.isMetaPressed && !event.isCtrlPressed) {
             if (down) d.switchNext(event.isShiftPressed)
             return true
         }

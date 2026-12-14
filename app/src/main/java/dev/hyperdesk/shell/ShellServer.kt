@@ -188,6 +188,7 @@ object ShellServer {
         "mouse" -> mouse(a[1].toInt())
         "panel" -> { panel(a[1].toInt()); "" }
         "fixnav" -> fixNav()
+        "displays" -> displays()
         "display_release" -> { DesktopDisplay.release(); "" }
         "display_resize" -> { DesktopDisplay.resize(a[1].toInt(), a[2].toInt(), a[3].toInt()); "" }
         "density" -> density(a[1].toInt(), a.getOrNull(2)?.toIntOrNull())
@@ -522,6 +523,46 @@ object ShellServer {
         val g = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null)
         val info = g.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(g, displayId)
         return field(info, "uniqueId") as? String
+    }
+
+    /**
+     * Every display the system knows, as JSON: id, name, size, density, state, type, flags, unique id and
+     * whether it shows its own content instead of mirroring the phone. Nothing is cached: the app asks again
+     * before it acts, so a display unplugged in between is simply gone from the list.
+     */
+    private fun displays(): String {
+        val g = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null)
+        // getDisplayIds() has no arguments on most builds; some add a boolean. Call whatever is there.
+        val idsMethod = g.javaClass.methods.first { it.name == "getDisplayIds" && it.parameterTypes.all { p -> p == Boolean::class.javaPrimitiveType } }
+        val ids = idsMethod.invoke(g, *Array(idsMethod.parameterCount) { false }) as IntArray
+        // Hidden constant, so read it from the runtime class when it is there.
+        val ownContentFlag = try {
+            android.view.Display::class.java.getField("FLAG_OWN_CONTENT_ONLY").getInt(null)
+        } catch (_: Throwable) {
+            1 shl 8
+        }
+        val arr = JSONArray()
+        for (id in ids.sorted()) {
+            val info = try {
+                g.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(g, id)
+            } catch (_: Throwable) {
+                null
+            } ?: continue
+            val flags = field(info, "flags") as? Int ?: 0
+            val o = JSONObject()
+            o.put("id", id)
+            o.put("name", field(info, "name") as? String ?: "")
+            o.put("width", field(info, "logicalWidth") as? Int ?: 0)
+            o.put("height", field(info, "logicalHeight") as? Int ?: 0)
+            o.put("density", field(info, "logicalDensityDpi") as? Int ?: 0)
+            o.put("state", field(info, "state") as? Int ?: 0)
+            o.put("type", field(info, "type") as? Int ?: 0)
+            o.put("flags", flags)
+            o.put("ownContent", flags and ownContentFlag != 0)
+            o.put("uniqueId", field(info, "uniqueId") as? String ?: "")
+            arr.put(o)
+        }
+        return arr.toString()
     }
 
     /** displayId < 0 removes all associations made by this server. Returns the number of pointer devices bound. */

@@ -8,6 +8,7 @@ import android.view.Display
 import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
+import dev.hyperdesk.shell.DisplayEntry
 import dev.hyperdesk.shell.ShellClient
 import dev.hyperdesk.shell.Task
 import androidx.compose.runtime.Composable
@@ -101,6 +102,17 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "record" -> toggleRecording()
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
+            "displays" -> refreshDisplays { list ->
+                val text = list?.joinToString("; ") { d ->
+                    buildString {
+                        append("${d.id} '${d.name}' ${d.width}x${d.height}@${d.density} ${d.stateName} own=${d.ownContent}")
+                        if (d.id == id) append(" desk")
+                        if (bridged && d.id == captureId) append(" mirrored")
+                    }
+                }
+                android.util.Log.i("HyperDesk", "displays: ${text ?: "helper offline"} bridged=$bridged")
+            }
+            "display" -> moveToDisplay(a.getOrNull(1)?.toIntOrNull())
             "state" -> android.util.Log.i(
                 "HyperDesk",
                 "ws=$workspace/$wsCount tiling=$tilingEnabled order=${wsOrder.mapValues { it.value }} " +
@@ -865,6 +877,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         setMonitorIme(true)
         setDockDnd(true)
         applyNightLight()
+        refreshDisplays()
         refresh()
     }
 
@@ -988,6 +1001,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         setMonitorIme(true)
         bindMice(offerTouchpad = true)
         if (Prefs.panelOff) setPanel(false)
+        refreshDisplays()
         refresh()
     }
 
@@ -1071,6 +1085,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Overview", "Super+Alt+Tab") { toggleOverview() },
         MenuRow("Send window to the phone", "Super+P") { focusedTask()?.let(::moveToPhone) },
         MenuRow("Bring a window from the phone", "Super+Shift+P") { openPhonePicker() },
+        MenuRow("Move window to next display", "Super+Ctrl+Shift+Right") { moveToNextDisplay() },
         MenuRow("Layouts", header = true),
         MenuRow("Next layout", "Super+L") { cycleLayout() },
         MenuRow("Previous layout", "Super+Alt+L") { cycleLayout(back = true) },
@@ -1779,6 +1794,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.GROUP_TAB -> jumpGroupTab(b.arg)
             Keymap.PHONE_SEND -> t?.let(::moveToPhone)
             Keymap.PHONE_PULL -> openPhonePicker()
+            Keymap.DISPLAY_NEXT, Keymap.DISPLAY_CYCLE -> moveToNextDisplay(1)
+            Keymap.DISPLAY_PREV -> moveToNextDisplay(-1)
             Keymap.TOGGLE_GAPS -> toggleGaps()
             Keymap.FULLSCREEN_DESK -> toggleFullscreenDesk()
         }
@@ -2807,15 +2824,22 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
     }
 
-    fun moveToPhone(t: Task) {
-        if (!helper) { toast("The window helper is offline"); return }
+    /**
+     * Take a window out of this desk's own model before the helper moves it to another display:
+     * full screen and scratchpad are desk states, a group loses a member, and a parked window must
+     * be put back on screen first or it lands off screen on the other display too.
+     */
+    private fun detachForMove(t: Task) {
         if (t.id == fullscreenId) exitFullscreen()
         if (t.id == scratchpadId) scratchpadId = -1
         forgetGroupMember(t.id)
-        // A parked window sits below the screen: put it back first, or it lands off screen on the
-        // phone too. The helper runs these in order, before the move.
         minimized.remove(t.id)?.let { r -> ShellClient.request("resize", t.id, *rectArgs(r)) }
         if (wsParked.remove(t.id)) savedWs.remove(t.id)?.let { r -> ShellClient.request("resize", t.id, *rectArgs(r)) }
+    }
+
+    fun moveToPhone(t: Task) {
+        if (!helper) { toast("The window helper is offline"); return }
+        detachForMove(t)
         inTransit[t.id] = android.os.SystemClock.uptimeMillis()
         ShellClient.request("move", t.id, Display.DEFAULT_DISPLAY) { r ->
             if (r == null) {
@@ -2826,6 +2850,93 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 // The task leaves the monitor's list: keep it out of the model until the system settles.
                 ui.postDelayed({ inTransit.remove(t.id) }, 3000)
                 toast("Sent to the phone screen")
+                svc.scheduleRefresh(150)
+            }
+        }
+    }
+
+    // ---- displays ----
+    //
+    // The helper reports every display the system knows; this desk manages exactly one of them.
+    // Workspaces belong to the desk, not to a display (Prefs keys carry no display), so there is
+    // no "move workspace to display" - docs/DESKTOP.md 11.4 describes it as a later phase.
+    // Extended displays are the only move targets: a mirrored display shows the phone's content
+    // and would swallow a window, and the phone is never a workspace.
+
+    /** True when the desk runs on its own display while the monitor mirrors the phone (the Android 17 bridge). */
+    val bridged get() = captureId != display.displayId
+
+    /** The helper's display inventory from the last query, for the bar and the debug hook. */
+    var displays by mutableStateOf(listOf<DisplayEntry>())
+        private set
+
+    /** Rotates across presses so [moveToNextDisplay] really cycles through the live targets. */
+    private var displayCursor = 0
+
+    fun refreshDisplays(cb: ((List<DisplayEntry>?) -> Unit)? = null) {
+        ShellClient.displays { list ->
+            if (list != null) displays = list
+            cb?.invoke(list)
+        }
+    }
+
+    /** External displays that can take a window: switched on, showing their own content, not this desk's. */
+    private fun moveTargets(list: List<DisplayEntry>): List<DisplayEntry> = list
+        .filter { it.id != Display.DEFAULT_DISPLAY && it.id != id && it.id != captureId }
+        .filter { it.ownContent && it.state == Display.STATE_ON }
+        .sortedBy { it.id }
+
+    private fun displayLabel(d: DisplayEntry) = d.name.ifEmpty { "display ${d.id}" }
+
+    /**
+     * Move the focused window to the next (or previous) external display, wrapping. The list is
+     * asked again right before the move: a display unplugged since the last refresh is simply
+     * absent, and one unplugged a moment later makes the helper's move fail into a toast.
+     */
+    fun moveToNextDisplay(step: Int = 1) {
+        val t = focusedTask() ?: return
+        if (!helper) { toast("The window helper is offline"); return }
+        ShellClient.displays { list ->
+            if (stopped) return@displays
+            if (list == null) { toast("The window helper is offline"); return@displays }
+            val targets = moveTargets(list)
+            if (targets.isEmpty()) {
+                val others = list.filter { it.id != Display.DEFAULT_DISPLAY && it.id != id }
+                toast(if (others.isNotEmpty()) "No extended display to move to" else "Only one display")
+                return@displays
+            }
+            val target = targets[displayCursor.mod(targets.size)]
+            displayCursor = (displayCursor + step).mod(targets.size)
+            sendToDisplay(t, target)
+        }
+    }
+
+    /** Debug hook: move the focused window to one display id, checked against the live list. */
+    private fun moveToDisplay(displayId: Int?) {
+        if (displayId == null) { toast("display <id>"); return }
+        val t = focusedTask() ?: return
+        if (!helper) { toast("The window helper is offline"); return }
+        ShellClient.displays { list ->
+            if (stopped || list == null) return@displays
+            val target = list.firstOrNull { it.id == displayId && it.id != Display.DEFAULT_DISPLAY && it.id != id }
+            if (target == null) { toast("No display $displayId"); return@displays }
+            sendToDisplay(t, target)
+        }
+    }
+
+    /** Move [t] to [target], keeping it out of this desk's model until the system settles. */
+    private fun sendToDisplay(t: Task, target: DisplayEntry) {
+        val live = tasks.firstOrNull { it.id == t.id } ?: return
+        detachForMove(live)
+        inTransit[live.id] = android.os.SystemClock.uptimeMillis()
+        ShellClient.request("move", live.id, target.id) { r ->
+            if (r == null) {
+                inTransit.remove(live.id)
+                if (!stopped) toast("Could not move the window to ${displayLabel(target)}")
+                svc.scheduleRefresh(80)
+            } else {
+                ui.postDelayed({ inTransit.remove(live.id) }, 3000)
+                if (!stopped) toast("Sent to ${displayLabel(target)}")
                 svc.scheduleRefresh(150)
             }
         }

@@ -19,6 +19,22 @@ data class Task(
     val bounds: Rect, val scale: Float, val mode: Int, val ffmode: Int, val resizeable: Boolean = true,
 )
 
+/** One display as the helper sees it. [state] is one of the [android.view.Display] STATE_* values. */
+data class DisplayEntry(
+    val id: Int, val name: String, val width: Int, val height: Int, val density: Int,
+    val state: Int, val type: Int, val flags: Int, val ownContent: Boolean, val uniqueId: String,
+) {
+    val stateName: String get() = when (state) {
+        android.view.Display.STATE_OFF -> "off"
+        android.view.Display.STATE_ON -> "on"
+        android.view.Display.STATE_DOZE -> "doze"
+        android.view.Display.STATE_DOZE_SUSPEND -> "doze-suspend"
+        android.view.Display.STATE_VR -> "vr"
+        android.view.Display.STATE_ON_SUSPEND -> "on-suspend"
+        else -> "unknown($state)"
+    }
+}
+
 /** App-side connection to [ShellServer]. Requests run on background threads, never on the caller's. */
 object ShellClient {
     private val io = Executors.newSingleThreadExecutor()
@@ -158,6 +174,22 @@ object ShellClient {
 
     fun tasks(display: Int, cb: (List<Task>?) -> Unit) = request("tasks", display) { r ->
         cb(r?.let(::parseTasks))
+    }
+
+    /** The system's display inventory, live from the helper ([null] when it is offline). */
+    fun displays(cb: (List<DisplayEntry>?) -> Unit) = request("displays") { r ->
+        cb(r?.let(::parseDisplays))
+    }
+
+    private fun parseDisplays(json: String): List<DisplayEntry> {
+        val arr = JSONArray(json)
+        return (0 until arr.length()).map {
+            val o = arr.getJSONObject(it)
+            DisplayEntry(
+                o.getInt("id"), o.optString("name"), o.optInt("width"), o.optInt("height"), o.optInt("density"),
+                o.optInt("state"), o.optInt("type"), o.optInt("flags"), o.optBoolean("ownContent"), o.optString("uniqueId"),
+            )
+        }
     }
 
     private fun parseTasks(json: String): List<Task> {

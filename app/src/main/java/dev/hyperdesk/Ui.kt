@@ -359,6 +359,13 @@ fun TaskbarContent(desk: Desk) {
         }
         // Right: the tray - helper state and the quick settings.
         Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+            // The monitor is mirroring the phone and the desk draws through the bridge (Android 17).
+            if (desk.bridged) {
+                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.field).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                    Label("mirrored", 11.sp, C.dim, FontWeight.Medium)
+                }
+                Spacer(Modifier.width(10.dp))
+            }
             if (!desk.helper) {
                 Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
                     Label("helper offline", 11.sp, C.accent, FontWeight.Medium)
