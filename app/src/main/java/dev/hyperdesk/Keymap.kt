@@ -38,6 +38,7 @@ object Keymap {
     const val MAXIMIZE = "maximize"
     const val FULLSCREEN = "fullscreen"
     const val TOGGLE_BAR = "toggle-bar"
+    const val STICKY = "sticky"
     const val TOGGLE_GAPS = "toggle-gaps"
     const val FULLSCREEN_DESK = "fullscreen-desk"
     const val NOTIFICATIONS = "notifications"
@@ -96,6 +97,7 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_DPAD_UP, MOVE_UP, "Swap up", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_DPAD_DOWN, MOVE_DOWN, "Swap down", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_T, FLOAT, "Toggle floating"))
+        add(KeyBinding(KeyEvent.KEYCODE_O, STICKY, "Pop out (all workspaces)"))
         add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT, "Cycle layout"))
         add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT_BACK, "Cycle layout back", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_NEXT, "Next workspace"))

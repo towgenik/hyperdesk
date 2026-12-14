@@ -76,6 +76,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "wsmove" -> moveToWorkspace(a.getOrNull(1)?.toIntOrNull() ?: 1, follow = a.getOrNull(2) != "0")
             "cyclelayout" -> cycleLayout(a.getOrNull(1) == "back")
             "float" -> toggleFloating()
+            "sticky" -> toggleSticky()
             "tiling" -> setTiling(a.getOrNull(1) != "0")
             "open" -> a.getOrNull(1)?.let(::launch)
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
@@ -182,6 +183,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val wsFocus = HashMap<Int, Int>()
     /** Windows the user took out of the layout (Super+T). */
     private val floating = HashSet<Int>()
+    /** Popped-out windows (Super+O): floating and visible on every workspace. */
+    private val sticky = HashSet<Int>()
     private val savedFloat = HashMap<Int, Rect>()
     /** Windows hidden because they belong to another workspace, with the rectangle to restore. */
     private val wsParked = HashSet<Int>()
@@ -256,6 +259,24 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         layoutNow()
     }
 
+    /** Omarchy's Super+O: pop a window out, floating and following every workspace. */
+    fun toggleSticky(t: Task? = null) {
+        val w = t ?: focusedTask() ?: return
+        if (w.id in sticky) {
+            sticky.remove(w.id)
+            toast("Unpinned")
+        } else {
+            sticky.add(w.id)
+            if (w.id in wsParked) unparkWs(w)
+            if (w.id !in floating) {
+                floating.add(w.id)
+                forceTiled.remove(w.id)
+                place(w, fit(Rect(w.bounds)))
+            }
+            toast("Pinned to every workspace")
+        }
+    }
+
     fun toggleFloating(t: Task? = null) {
         val w = t ?: focusedTask() ?: return
         if (w.id in floating) {
@@ -319,6 +340,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         wsOf.keys.retainAll(ids)
         floating.retainAll(ids)
         savedFloat.keys.retainAll(ids)
+        sticky.retainAll(ids)
         wsParked.retainAll(ids)
         savedWs.keys.retainAll(ids)
         unparkedAt.keys.retainAll(ids)
@@ -405,7 +427,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             wsOrder[workspace]?.contains(id) == true
 
     private fun parkWs(t: Task) {
-        if (t.id in wsParked) return
+        if (t.id in wsParked || t.id in sticky) return
         wsParked.add(t.id)
         savedWs[t.id] = Rect(t.bounds)
         val y = screen.height() + dp(200)
@@ -668,6 +690,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Close window", "Super+Q") { focusedTask()?.let { close(it) } },
         MenuRow("Minimize", "Super+M") { focusedTask()?.let { minimize(it) } },
         MenuRow("Float / tile", "Super+T") { toggleFloating() },
+        MenuRow("Pop out (all workspaces)", "Super+O") { toggleSticky() },
         MenuRow("Full screen", "Super+F") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
         MenuRow("Layouts", header = true),
         MenuRow("Next layout", "Super+L") { cycleLayout() },
@@ -882,6 +905,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.LAYOUT -> cycleLayout()
             Keymap.LAYOUT_BACK -> cycleLayout(back = true)
             Keymap.FLOAT -> toggleFloating()
+            Keymap.STICKY -> toggleSticky()
             Keymap.TOGGLE_GAPS -> toggleGaps()
             Keymap.FULLSCREEN_DESK -> toggleFullscreenDesk()
         }
