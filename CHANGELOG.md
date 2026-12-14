@@ -8,6 +8,9 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- Region screenshots: `Super+Shift+Alt+S` freezes the monitor, dims everything outside a dragged
+  rectangle (with its size in pixels) and saves only that part to Pictures/Screenshots. Esc or a
+  right-click cancels.
 - A dock at the bottom of the monitor with the apps button, pinned and running apps. It auto-hides once the
   workspace has a window and comes back from the bottom edge; Settings → Display (or `Super+Shift+D`) switches
   it between auto-hide, always and off.

@@ -88,6 +88,7 @@ also revoke it under *Wireless debugging → Paired devices*.
 | Meta+A | Quick settings |
 | Meta+1 … 9 | Taskbar apps |
 | Meta+Shift+S | Screenshot of the monitor |
+| Meta+Shift+Alt+S | Region screenshot |
 | Alt+F4 | Close the window |
 
 ## Troubleshooting

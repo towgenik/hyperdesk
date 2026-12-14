@@ -14,6 +14,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.view.Gravity
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.geometry.Offset
+import kotlin.math.roundToInt
 
 /** Everything that lives on one external display: taskbar, start menu, window bookkeeping. */
 /** [captureId] is the display screenshots are taken of: the monitor itself, which with a bridge is not [display]. */
@@ -582,6 +584,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun sendKey(code: Int, meta: Int = 0) = ShellClient.request("key", id, code, meta)
 
     fun stop() {
+        stopped = true
+        regionBusy = false
+        closeRegion()
         dismissPopup()
         hideMenu()
         hideQuick()
@@ -987,6 +992,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 if (tiled) adjustRatio(if (b.dx != 0) b.dx else b.dy) else resizeFocused(b.dx, b.dy)
             }
             Keymap.SCREENSHOT -> screenshot()
+            Keymap.REGION_SCREENSHOT -> regionScreenshot()
             Keymap.VOICE -> try {
                 svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) { toast("No voice assistant on this phone") }
@@ -1156,6 +1162,118 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ui.postDelayed({
             ShellClient.request("shot", captureId) { path -> toast(if (path != null) "Screenshot saved to Pictures/Screenshots" else "Screenshot failed") }
         }, 250)
+    }
+
+    // ---- region screenshot ----
+    //
+    // The helper writes the capture into HyperDesk's own external files dir: under scoped storage the app
+    // cannot read the helper's file in Pictures, but its own external files dir is readable. The app shows
+    // the frozen image, crops the dragged rectangle and publishes the crop through MediaStore itself.
+
+    /** The frozen capture the region picker drags on. */
+    var regionImage by mutableStateOf<android.graphics.Bitmap?>(null)
+        private set
+    var regionOpen by mutableStateOf(false)
+        private set
+    private var regionWin: OverlayWindow? = null
+    private var regionBusy = false
+    private var stopped = false
+
+    fun regionScreenshot() {
+        if (regionOpen) { closeRegion(); return }
+        if (regionBusy) return
+        if (!helper) { toast("Region screenshot needs the helper"); return }
+        hideQuick(); hideMenu(); hideHelp(); hideThemePicker(); dismissPopup()
+        regionBusy = true
+        // Let the panels disappear before the capture.
+        ui.postDelayed({
+            val dir = svc.getExternalFilesDir(null)
+            if (dir == null) { regionBusy = false; toast("Region screenshot failed"); return@postDelayed }
+            val tmp = java.io.File(dir, "region-shot.png")
+            ShellClient.request("capture", captureId, tmp.absolutePath) { r ->
+                if (stopped) return@request
+                if (r == null) { regionBusy = false; toast("Region screenshot failed"); return@request }
+                // A monitor-sized PNG is tens of megabytes once decoded: keep that off the main thread.
+                Thread {
+                    val bmp = android.graphics.BitmapFactory.decodeFile(tmp.absolutePath)
+                    tmp.delete()
+                    ui.post {
+                        if (stopped) { bmp?.recycle(); return@post }
+                        regionBusy = false
+                        if (bmp == null) toast("Region screenshot failed") else showRegion(bmp)
+                    }
+                }.start()
+            }
+        }, 250)
+    }
+
+    private fun showRegion(bmp: android.graphics.Bitmap) {
+        regionImage = bmp
+        val w = OverlayWindow(this, focusable = true) { RegionShotContent(this) }
+        w.show(
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
+            Gravity.TOP or Gravity.LEFT, 0, 0,
+        )
+        if (!w.showing) { regionImage = null; toast("Region screenshot failed"); return }
+        regionWin = w
+        regionOpen = true
+    }
+
+    /** Esc, a right-click, a tiny selection or a display change: put the desktop back, with no dim left behind. */
+    fun closeRegion() {
+        regionWin?.hide()
+        regionWin = null
+        regionOpen = false
+        regionImage = null
+    }
+
+    /** Crop [a]..[b] (overlay pixels) out of the frozen image and save it to Pictures/Screenshots. */
+    fun finishRegion(a: Offset, b: Offset, viewW: Int, viewH: Int) {
+        val bmp = regionImage ?: return
+        if (viewW <= 0 || viewH <= 0) { closeRegion(); return }
+        val l = minOf(a.x, b.x).coerceIn(0f, viewW.toFloat())
+        val t = minOf(a.y, b.y).coerceIn(0f, viewH.toFloat())
+        val r = maxOf(a.x, b.x).coerceIn(0f, viewW.toFloat())
+        val bo = maxOf(a.y, b.y).coerceIn(0f, viewH.toFloat())
+        if (r - l < dp(8) || bo - t < dp(8)) { closeRegion(); return }
+        val x0 = (l / viewW * bmp.width).roundToInt().coerceIn(0, bmp.width - 1)
+        val y0 = (t / viewH * bmp.height).roundToInt().coerceIn(0, bmp.height - 1)
+        val x1 = (r / viewW * bmp.width).roundToInt().coerceIn(x0 + 1, bmp.width)
+        val y1 = (bo / viewH * bmp.height).roundToInt().coerceIn(y0 + 1, bmp.height)
+        closeRegion()
+        Thread {
+            val saved = try {
+                savePng(android.graphics.Bitmap.createBitmap(bmp, x0, y0, x1 - x0, y1 - y0))
+            } catch (e: Exception) { false }
+            ui.post { if (!stopped) toast(if (saved) "Screenshot saved to Pictures/Screenshots" else "Screenshot failed") }
+        }.start()
+    }
+
+    /**
+     * Publish a PNG under Pictures/Screenshots through MediaStore. Inserting our own image needs no storage
+     * permission on Android 13+, unlike writing to the helper's public folder.
+     */
+    private fun savePng(bmp: android.graphics.Bitmap): Boolean {
+        val name = "HyperDesk_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".png"
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Screenshots")
+            put(android.provider.MediaStore.Images.Media.IS_PENDING, 1)
+        }
+        val cr = svc.contentResolver
+        val uri = cr.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return false
+        return try {
+            cr.openOutputStream(uri)?.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                ?: throw java.io.IOException("no output stream")
+            values.clear()
+            values.put(android.provider.MediaStore.Images.Media.IS_PENDING, 0)
+            cr.update(uri, values, null, null)
+            true
+        } catch (e: Exception) {
+            cr.delete(uri, null, null)
+            false
+        }
     }
 
     /** Middle-click on a taskbar icon: close every window of that app. */

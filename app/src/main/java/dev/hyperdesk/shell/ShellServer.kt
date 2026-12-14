@@ -198,6 +198,7 @@ object ShellServer {
         "text" -> typeText(a[1].toInt(), a.drop(2).joinToString("\t"))
         "key" -> { key(a[1].toInt(), a[2].toInt(), a.getOrNull(3)?.toIntOrNull() ?: 0); "" }
         "shot" -> shot(a[1].toInt())
+        "capture" -> capture(a[1].toInt(), a[2])
         "sh" -> sh(a.drop(1).joinToString(" "))
         else -> throw IllegalArgumentException("unknown command ${a[0]}")
     }
@@ -305,6 +306,19 @@ object ShellServer {
         val name = "HyperDesk_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".png"
         val path = "/sdcard/Pictures/Screenshots/$name"
         sh("mkdir -p /sdcard/Pictures/Screenshots; screencap -d $physical -p $path; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$path >/dev/null 2>&1")
+        return path
+    }
+
+    /**
+     * Saves a PNG of one display to [path], which the app passes as a file in its own external files dir so it
+     * can read the capture back (scoped storage hides the helper's Pictures file from it). The app crops and
+     * publishes the result itself.
+     */
+    private fun capture(displayId: Int, path: String): String {
+        if (path.contains('\'') || path.contains('\n')) throw IllegalArgumentException("bad path")
+        val physical = (displayUniqueId(displayId) ?: throw IllegalStateException("no display")).substringAfter("local:")
+        val out = sh("screencap -d $physical -p '$path' && test -s '$path' || echo failed")
+        if (out.contains("failed")) throw IllegalStateException("screencap failed")
         return path
     }
 

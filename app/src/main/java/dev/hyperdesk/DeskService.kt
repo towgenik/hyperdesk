@@ -217,6 +217,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         // Escape closes an open HyperDesk surface first, wherever the key came from.
         if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
             when {
+                d.regionOpen -> { d.closeRegion(); return true }
                 d.helpOpen -> { d.hideHelp(); return true }
                 d.menuOpen || d.appsOpen -> { d.hideMenu(); return true }
                 d.quickOpen -> { d.hideQuick(); return true }

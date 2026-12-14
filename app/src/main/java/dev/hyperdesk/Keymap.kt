@@ -51,6 +51,7 @@ object Keymap {
     const val SCALE_DOWN = "scale-down"
     const val RESIZE = "resize"
     const val SCREENSHOT = "screenshot"
+    const val REGION_SCREENSHOT = "region-screenshot"
     const val QUICK = "quick-settings"
     const val FLOAT = "float"
     const val LAYOUT = "layout"
@@ -135,6 +136,7 @@ object Keymap {
 
         // ---- capture ----
         add(KeyBinding(KeyEvent.KEYCODE_S, SCREENSHOT, "Screenshot", shift = true))
+        add(KeyBinding(KeyEvent.KEYCODE_S, REGION_SCREENSHOT, "Region screenshot", shift = true, alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_C, SCREENSHOT, "Screenshot", ctrl = true, alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SYSRQ, SCREENSHOT, "Screenshot", meta = false))
     }

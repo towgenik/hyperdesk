@@ -53,6 +53,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -67,7 +68,9 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.layout.onSizeChanged
@@ -80,12 +83,14 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -93,9 +98,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
@@ -702,6 +710,82 @@ fun FullscreenEdge(desk: Desk) {
 @Composable
 fun FullscreenPill(desk: Desk) {
     Appear(TransformOrigin(0.5f, 0f)) { Pill("Exit full screen", accent = true) { desk.exitFullscreen() } }
+}
+
+// ---------------------------------------------------------------- region screenshot
+
+/**
+ * Full-screen picker over a frozen capture of the monitor: drag out a rectangle, release to save it,
+ * right-click or Esc (in DeskService) to cancel. The selection is drawn in overlay pixels and only
+ * the size label is already in capture pixels.
+ */
+@Composable
+fun RegionShotContent(desk: Desk) {
+    val bmp = desk.regionImage ?: return
+    val image = remember(bmp) { bmp.asImageBitmap() }
+    var start by remember { mutableStateOf<Offset?>(null) }
+    var end by remember { mutableStateOf<Offset?>(null) }
+    var view by remember { mutableStateOf(IntSize.Zero) }
+    val a = start
+    val b = end
+    val sel = if (a != null && b != null && view.width > 0 && view.height > 0) {
+        Rect(
+            minOf(a.x, b.x).coerceIn(0f, view.width.toFloat()),
+            minOf(a.y, b.y).coerceIn(0f, view.height.toFloat()),
+            maxOf(a.x, b.x).coerceIn(0f, view.width.toFloat()),
+            maxOf(a.y, b.y).coerceIn(0f, view.height.toFloat()),
+        )
+    } else null
+    Box(
+        Modifier.fillMaxSize().onSizeChanged { view = it }.pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                if (currentEvent.buttons.isSecondaryPressed) {
+                    desk.closeRegion()
+                    return@awaitEachGesture
+                }
+                start = down.position
+                end = down.position
+                drag(down.id) { change ->
+                    end = change.position
+                    change.consume()
+                }
+                val from = start
+                val to = end
+                if (from != null && to != null) desk.finishRegion(from, to, view.width, view.height)
+            }
+        },
+    ) {
+        Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.FillBounds)
+        Canvas(Modifier.fillMaxSize()) {
+            val dim = Color.Black.copy(alpha = 0.45f)
+            if (sel == null) {
+                drawRect(dim)
+            } else {
+                drawRect(dim, Offset.Zero, Size(size.width, sel.top))
+                drawRect(dim, Offset(0f, sel.bottom), Size(size.width, size.height - sel.bottom))
+                drawRect(dim, Offset(0f, sel.top), Size(sel.left, sel.height))
+                drawRect(dim, Offset(sel.right, sel.top), Size(size.width - sel.right, sel.height))
+                drawRect(C.accent, sel.topLeft, sel.size, style = Stroke(2.dp.toPx()))
+            }
+        }
+        if (sel != null) {
+            val w = (sel.width / view.width * bmp.width).roundToInt()
+            val h = (sel.height / view.height * bmp.height).roundToInt()
+            Label(
+                "$w × $h", 12.sp, Color.White,
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            sel.left.roundToInt().coerceIn(0, (view.width - 110.dp.toPx()).toInt().coerceAtLeast(0)),
+                            (sel.top - 24.dp.toPx()).roundToInt().coerceAtLeast(0),
+                        )
+                    }
+                    .background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+        }
+    }
 }
 
 // ---------------------------------------------------------------- toast and tooltip
