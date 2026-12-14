@@ -197,6 +197,7 @@ object ShellServer {
         "pointer" -> { Pointer.event(a[1].toInt(), a[2].toInt(), a[3].toInt()); "" }
         "text" -> typeText(a[1].toInt(), a.drop(2).joinToString("\t"))
         "key" -> { key(a[1].toInt(), a[2].toInt(), a.getOrNull(3)?.toIntOrNull() ?: 0); "" }
+        "clip" -> clip(a.getOrNull(1) ?: "get")
         "shot" -> shot(a[1].toInt())
         "capture" -> capture(a[1].toInt(), a[2])
         "record" -> Recorder.command(a.drop(1))
@@ -729,6 +730,43 @@ object ShellServer {
         val events = map.getEvents(text.toCharArray()) ?: return "partial"
         for (e in events) inject(android.view.KeyEvent(e), displayId)
         return "ok"
+    }
+
+    // ---- clipboard ----
+
+    /**
+     * Reads the clipboard as the shell user: the clipboard service exempts the shell UID from the
+     * focused-app rule that hides it from apps (the route privileged tools use). IClipboard is hidden
+     * API, so everything is reflective and any failure reads as an empty clipboard. It never writes.
+     */
+    private fun clip(action: String): String {
+        if (action != "get") throw IllegalArgumentException("clip get")
+        return try {
+            val binder = Class.forName("android.os.ServiceManager")
+                .getMethod("getService", String::class.java).invoke(null, "clipboard") as? IBinder
+                ?: return ""
+            val iclip = Class.forName("android.content.IClipboard\$Stub")
+                .getMethod("asInterface", IBinder::class.java).invoke(null, binder) ?: return ""
+            // The signature differs between Android versions (userId, attribution tag, device id): build
+            // the arguments from the parameter types the running build actually has.
+            val method = iclip.javaClass.methods.firstOrNull { m ->
+                m.name == "getPrimaryClip" && m.parameterTypes.all {
+                    it == String::class.java || it == Int::class.javaPrimitiveType
+                }
+            } ?: return ""
+            var strings = 0
+            val args = method.parameterTypes.map { t ->
+                if (t == String::class.java) {
+                    // The calling package first, then the attribution tag (null is what most callers pass).
+                    if (strings++ == 0) "com.android.shell" else null
+                } else 0
+            }.toTypedArray()
+            val data = method.invoke(iclip, *args) as? android.content.ClipData ?: return ""
+            (0 until data.itemCount).mapNotNull { data.getItemAt(it).text?.toString() }.joinToString("\n")
+        } catch (t: Throwable) {
+            System.err.println("clip: $t")
+            ""
+        }
     }
 
     /**

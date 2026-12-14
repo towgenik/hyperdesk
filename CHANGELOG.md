@@ -10,9 +10,10 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ### Added
 - Universal clipboard shortcuts: `Super+A/C/X/V` send select all, copy, cut and paste to the focused app
   through the helper. `Super+Ctrl+V` opens a clipboard history panel with the last 20 text entries: click
-  or `Enter` pastes one, right-click or × removes it, Clear all empties the list. Android only shares the
-  clipboard with the focused app, so the panel captures it when it opens and while it stays open - never in
-  the background - and the history lives in memory only (text clips only).
+  or `Enter` pastes one, right-click or × removes it, Clear all empties the list. While the panel is open it
+  reads the clipboard through the helper (which as the shell user is exempt from Android's focused-app
+  rule) and, failing that, from the focused overlay itself - never in the background - and the history
+  lives in memory only (text clips only).
 - A Quake console (`Super+grave`): a shell console slides over the top of the monitor and runs what you
   type through the helper as the shell user. The output scrolls and wraps, commands keep a history
   (arrow keys, persisted), `Ctrl+L` or `clear` empties it, and `Esc` puts it away.

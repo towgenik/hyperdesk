@@ -95,6 +95,7 @@ capability budget the design may assume:
 | `pointer_*`, `pointer` | Virtual mouse start/stop/move/button/scroll | Phone touchpad |
 | `key <display> <code> <meta>` | Inject key events | Synthetic keys (paste, back) |
 | `text <display> ...` | Inject text | Paste fallback |
+| `clip get` | Read the clipboard as the shell user (internal IClipboard) | Clipboard history |
 | `shot <display>` | Screenshot of a display | Thumbnails, screenshot |
 | `display_resize`, `display_release` | Manage our own virtual display (Android 17) | Bridge mode |
 | `fixnav` | Gesture-nav helpers while docked | Fullscreen behaviour |
@@ -777,15 +778,18 @@ keep `Meta+Ctrl+A`. Add DND and helper status.
 ### 14.3 Clipboard history
 
 Android 10+ hands the clipboard only to the app that has focus (or the default IME), and accessibility
-services are not reliably exempt. The helper's `service call clipboard` route is build-dependent, so it is
-not shipped. What exists instead:
+services are not reliably exempt. While the panel is open it is read two ways:
 
-- `Super+Ctrl+V` opens a focusable clipboard panel. Opening it reads the current clipboard, and a
-  primary-clip listener keeps capturing while it stays open; nothing is captured in the background.
-- The last 20 text entries are kept in memory, newest first (never written to disk), with per-entry delete
-  and clear-all. Click or `Enter` pastes an entry: it becomes the clipboard and the app gets `Ctrl+V` through
-  the helper, or an accessibility paste when the helper is offline.
-- Not captured: copies made while an app has focus (the common case), images and other non-text clips.
+- Through the helper (`clip get`): as the shell user it calls the internal `IClipboard` binder service
+  directly (the route privileged tools use), so the focused-app rule does not apply. Polled when the panel
+  opens and every two seconds while it stays open.
+- From the focused overlay itself (a focusable window) as the fallback when the helper is offline or the
+  binder call returns nothing.
+
+`Super+Ctrl+V` opens the panel. The last 20 text entries are kept in memory, newest first (never written to
+disk), with per-entry delete and clear-all. Click or `Enter` pastes an entry: it becomes the clipboard and the
+app gets `Ctrl+V` through the helper, or an accessibility paste when the helper is offline. Not captured:
+copies made while the panel is closed (nothing runs in the background), images and other non-text clips.
 
 ### 14.4 Screenshots
 

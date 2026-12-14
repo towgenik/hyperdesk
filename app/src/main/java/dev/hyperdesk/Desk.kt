@@ -797,9 +797,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
 
     // Clipboard history. Android 10+ only hands the clipboard to the app that has focus (or the default
-    // IME), and accessibility services are not reliably exempt, so nothing is captured in the background:
-    // text is read when the clipboard panel opens (a focusable overlay) and while it stays open. The
-    // helper's `service call clipboard` route is build-dependent, so it is not shipped.
+    // IME), and accessibility services are not reliably exempt. While the panel is open it is read two
+    // ways: through the helper, which as the shell user may call the internal clipboard service directly,
+    // and from the focused overlay itself as a fallback. Nothing is captured in the background.
     private val clipboard get() = svc.getSystemService(android.content.ClipboardManager::class.java)
     private val clipboardWin = OverlayWindow(this, focusable = true, onOutside = { hideClipboard() }) { ClipboardPanelContent(this) }
     var clipboardOpen by mutableStateOf(false)
@@ -1827,13 +1827,34 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         // The window takes focus a moment after it is added, and Android shares the clipboard with the
         // focused app only.
         ui.postDelayed({ if (clipboardOpen) captureClipboard() }, 150)
+        ui.post(clipPoll)
     }
 
     fun hideClipboard() {
         if (!clipboardOpen) return
+        ui.removeCallbacks(clipPoll)
         clipboardWin.hide()
         clipboardOpen = false
         try { clipboard.removePrimaryClipChangedListener(clipListener) } catch (_: Exception) {}
+    }
+
+    /** Remember text from either source, newest first; an unchanged clipboard leaves the list (and the selection) alone. */
+    private fun rememberClip(text: String) {
+        if (text.isEmpty() || clipHistory.firstOrNull() == text) return
+        clipHistory = (listOf(text) + clipHistory.filter { it != text }).take(MAX_CLIP)
+        clipIndex = 0
+    }
+
+    /**
+     * While the panel is open, ask the helper for the clipboard every couple of seconds: as the shell user
+     * it is exempt from the focused-app rule, so this is the reliable source when the helper is connected.
+     */
+    private val clipPoll = object : Runnable {
+        override fun run() {
+            if (!clipboardOpen) return
+            if (helper) ShellClient.request("clip", "get") { r -> if (clipboardOpen && !r.isNullOrEmpty()) rememberClip(r) }
+            ui.postDelayed(this, 2000)
+        }
     }
 
     /** The clipboard's text, or null when Android does not hand it over (no focus, or no text item). */
@@ -1853,9 +1874,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         // Android 10+ hides the clipboard from apps without focus: "unavailable" is the expected answer
         // whenever no HyperDesk overlay has it, and what a device check should look for.
         android.util.Log.i("HyperDesk", "clipboard capture: ${text?.let { "${it.length} chars" } ?: "unavailable"}")
-        if (text == null) return
-        clipHistory = (listOf(text) + clipHistory.filter { it != text }).take(MAX_CLIP)
-        clipIndex = 0
+        if (text != null) rememberClip(text)
     }
 
     fun clipMove(dir: Int) {

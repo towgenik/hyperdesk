@@ -1406,8 +1406,9 @@ fun ClipboardPanelContent(desk: Desk) {
         }
         Spacer(Modifier.height(8.dp))
         Label(
-            "Android only shares the clipboard with the focused app: entries are captured when this panel " +
-                "opens and while it stays open, never in the background. Text only, kept in memory.",
+            "Android hides the clipboard from background apps: entries are read while this panel is open - " +
+                "through the helper when it is connected, else from the clipboard Android shares with the " +
+                "focused app. Text only, kept in memory.",
             10.sp, C.dim, maxLines = 3,
         )
         Spacer(Modifier.height(4.dp))
