@@ -104,6 +104,29 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - Sprint 1: call banner, region screenshots, dock polish, overview
+
+Merged into `experimental` (4 commits, not pushed yet):
+
+- **Incoming call banner**: call notifications (`CATEGORY_CALL`, with a dialer/telecom fallback) show a banner
+  at the top of the monitor with the notification's own answer/decline actions. It follows ringing -> active and
+  goes away when the call ends; without actions, tapping it opens the call app.
+- **Region screenshot** (`Super+Shift+Alt+S`): the monitor is frozen, everything outside the dragged rectangle
+  is dimmed (with a pixel size label), and only the selection is saved to Pictures/Screenshots via MediaStore.
+  Esc or right-click cancels. The helper got a `capture <display> <path>` command so the app can read the file
+  (scoped storage).
+- **Dock polish**: hover tooltips (window preview when the app is running) and drag-to-reorder of pinned apps,
+  persisted to `Prefs.pinned`; a drag keeps the auto-hidden dock alive.
+- **Overview** (`Super+Alt+Tab`): workspace strip plus a thumbnail grid of the active workspace. Arrows select,
+  Enter focuses, X or middle-click closes, Esc or an empty-space click leaves. One snapshot batch per open (max
+  12), app-icon fallback when the helper is offline.
+
+Verified: every branch compiled alone; the merged tree passes `:app:assembleDebug` with JDK 17 after resolving
+the conflicts (Ui.kt import, Desk.kt dispatch, DeskService Escape priority, Keymap constants, CHANGELOG). Not
+verified at runtime: the emulator already has a configured HyperDesk install, so its APK was not replaced.
+Still open: a device/emulator run of all four (hover and drag feel, the region picker, call PendingIntents,
+overview key routing).
+
 ### 2026-12-14 - The dock
 
 Done and pushed on `experimental`:
