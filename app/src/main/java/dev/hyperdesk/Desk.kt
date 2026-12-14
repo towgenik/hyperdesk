@@ -273,6 +273,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         updateDesktop()
         showOsd("Workspace", badge = "$target")
         svc.scheduleRefresh(80)
+        if (overviewOpen) refreshOverview()
     }
 
     /** Keep windows on their workspace: hide the others, show this workspace's (unless the user minimized them). */
@@ -284,8 +285,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
     }
 
-    fun moveToWorkspace(n: Int, follow: Boolean) {
-        val t = focusedTask() ?: return
+    fun moveToWorkspace(n: Int, follow: Boolean, task: Task? = null) {
+        val t = task ?: focusedTask() ?: return
         val target = n.coerceIn(1, wsCount)
         val from = workspaceOf(t)
         if (target == from) return
@@ -1148,32 +1149,64 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         private set
     var overviewIndex by mutableStateOf(0)
         private set
+    var overviewDrag by mutableStateOf<OverviewItem?>(null)
+        private set
+    var overviewDragAt by mutableStateOf(Offset.Zero)
+        private set
+    var overviewDropWs by mutableStateOf(0)
+        private set
     private val overviewWin = OverlayWindow(this, focusable = true) { OverviewContent(this) }
     private val captureOverview = Runnable { if (overviewOpen) captureOverviewShots() }
+    private var overviewBatches = 0
+    private val overviewBatchCap = 3
 
     fun toggleOverview() = if (overviewOpen) hideOverview() else showOverview()
 
     fun showOverview() {
         if (overviewOpen) return
         dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideClipboard(); hideTip(); switchCancel()
-        val list = overviewTasks()
-        overviewItems = list.map { OverviewItem(it) }
-        overviewIndex = list.indexOfFirst { it.id == topId }.coerceAtLeast(0)
         overviewWin.show(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             Gravity.TOP or Gravity.LEFT, 0, 0,
         )
         overviewOpen = true
-        // One capture batch per open, once the surface has appeared; windows mid-transition are skipped.
-        ui.postDelayed(captureOverview, 180)
+        overviewBatches = 0
+        refreshOverview()
     }
 
     fun hideOverview() {
         if (!overviewOpen) return
         ui.removeCallbacks(captureOverview)
+        overviewDragCancel()
         overviewWin.hide()
         overviewOpen = false
         overviewItems = emptyList()
+    }
+
+    /** Rebuild the grid for the current workspace: after a switch the old cards and shots are stale. */
+    private fun refreshOverview() {
+        overviewDragCancel()
+        val list = overviewTasks()
+        overviewItems = list.map { OverviewItem(it) }
+        overviewIndex = list.indexOfFirst { it.id == topId }.coerceAtLeast(0)
+        scheduleOverviewCapture()
+    }
+
+    /**
+     * Thumbnails come in batches of at most 12 (the [captureOverviewShots] budget), captured on a delay
+     * so the surfaces have settled. One batch per open plus one per workspace switch, capped at
+     * [overviewBatchCap]: a wheel through many workspaces stays cheap, and past the cap the cells keep
+     * their app icon and title.
+     */
+    private fun scheduleOverviewCapture() {
+        ui.removeCallbacks(captureOverview)
+        ui.postDelayed(captureOverview, 180)
+    }
+
+    /** Wheel or Super+Tab in the overview: step workspaces, wrapping, and stay open. */
+    fun overviewWorkspaceStep(dir: Int) {
+        if (wsCount < 2) return
+        switchWorkspace((workspace - 1 + dir).mod(wsCount) + 1)
     }
 
     /** The windows the overview offers: this workspace's, sticky ones and the scratchpad included, in tile order. */
@@ -1184,7 +1217,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     private fun captureOverviewShots() {
-        if (!helper) return
+        if (!helper || overviewBatches >= overviewBatchCap || overviewItems.isEmpty()) return
+        overviewBatches++
         // The thumbnail budget: past this the cells keep the icon and title.
         for (item in overviewItems.take(12)) {
             // Decor owns a window while it moves it: its snapshot would be half a frame.
@@ -1250,12 +1284,36 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     /**
-     * The strip leaves the overview. A workspace switch re-parks and re-lays out every window, so a
-     * kept-open grid would show thumbnails captured mid-transition; closing keeps one batch per open.
+     * A strip click switches in place: [switchWorkspace] rebuilds the grid for the new workspace, so
+     * the overview stays up like it does for a wheel step.
      */
-    fun overviewToWorkspace(n: Int) {
-        hideOverview()
-        switchWorkspace(n)
+    fun overviewToWorkspace(n: Int) = switchWorkspace(n)
+
+    fun overviewDragStart(item: OverviewItem) {
+        overviewDrag = item
+        overviewDropWs = 0
+    }
+
+    fun overviewDragTo(at: Offset, target: Int) {
+        overviewDragAt = at
+        overviewDropWs = target
+    }
+
+    /** A drop keeps the overview open: the card leaves the grid, so no new thumbnail batch is needed. */
+    fun overviewDrop() {
+        val item = overviewDrag
+        val target = overviewDropWs
+        overviewDragCancel()
+        if (item == null || target == 0 || target == workspace || tasks.none { it.id == item.task.id }) return
+        // Sticky and scratchpad windows follow every workspace: moving them would only change their home.
+        if (item.task.id in sticky || item.task.id == scratchpadId) return
+        moveToWorkspace(target, follow = false, task = item.task)
+        removeOverview(item.task.id)
+    }
+
+    fun overviewDragCancel() {
+        overviewDrag = null
+        overviewDropWs = 0
     }
 
     // ---- Quake console ----

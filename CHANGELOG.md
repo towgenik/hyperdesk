@@ -30,6 +30,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   icons and titles. Arrows select, `Enter` focuses, `X` or a middle-click closes a window, `Esc` or a
   click on empty space leaves. Thumbnails are captured once when it opens (at most 12 windows) and
   fall back to app icons when the helper is offline.
+- Overview extras: drag a window thumbnail onto a workspace pill to move that window there (the pill
+  highlights while it hovers), and scroll the wheel over the overview to step through workspaces,
+  wrapping, without leaving it - `Super+Tab`/`Super+Shift+Tab` and `Super+1…9` do the same, and clicking
+  a pill now switches in place instead of closing. The grid rebuilds for the new workspace, with at most
+  three thumbnail batches per open.
 - Window groups (tabs): `Super+G` puts the focused window in a group (joining one on the workspace) or
   takes it out, `Super+Alt+G` moves it out, `Super+Alt+Tab` cycles the tabs and `Super+Alt+1…5` jumps to
   one. A group takes a single tile and its title bar shows a tab per window (app icon, title and a close
