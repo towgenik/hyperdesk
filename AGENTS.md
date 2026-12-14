@@ -104,6 +104,24 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - The dock
+
+Done and pushed on `experimental`:
+
+- **Dock**: a bottom overlay (`DockContent` in `Ui.kt`) with the apps button, pinned and running apps, a
+  running dot and an accent underline under the focused app. Right-click opens the app's menu above the
+  dock, middle-click closes its windows.
+- **Modes**: `Prefs.dockMode` - auto (default), always, off - cycled by `Super+Shift+D`, listed in the menu
+  under Appearance, and offered in Settings -> Display. While the dock is on, the top bar drops its app strip.
+- **Auto-hide**: hidden as soon as the active workspace has a window, revealed by a 3dp strip along the bottom
+  edge (hover, or a tap on a touch screen), hidden again 4 seconds after the pointer leaves. Full screen has
+  no dock. A hovered dock keeps itself alive even without new motion events.
+- Debug hook: `content call --uri content://dev.hyperdesk.helper --method debug --arg 'dock 0|1|2'`.
+
+Verified in the emulator: the dock appears on an empty workspace, hides when a window opens, comes back from
+the bottom edge, the three modes switch, and the Settings controls show up. Still open: dock tooltips and
+drag-to-reorder of dock icons.
+
 ### 2026-12-14 - Omarchy shell parity
 
 Done and pushed on `experimental`:
