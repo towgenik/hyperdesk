@@ -831,6 +831,68 @@ fun PopupContent(items: List<MenuItem>, dismiss: () -> Unit) {
     }
 }
 
+// ---------------------------------------------------------------- desktop
+
+/**
+ * What the desktop layer is for: the wallpaper's right-click menu and the pinned apps.
+ *
+ * The window holding this is only as large as the free wallpaper (Desk.updateDesktop): a full desk
+ * without windows, the left icon strip otherwise, and nothing at all when a window covers that strip.
+ * So the touchable area never lies over an app window, and window content keeps its clicks.
+ */
+@Composable
+fun DesktopContent(desk: Desk) {
+    Box(Modifier.fillMaxSize()) {
+        // Behind the icons: a right-click (or a long press) on empty wallpaper opens the menu.
+        Box(Modifier.fillMaxSize().desktopMenu(desk))
+        DesktopIcons(desk)
+    }
+}
+
+/** The pinned apps, one column down the left edge of the wallpaper. */
+@Composable
+private fun DesktopIcons(desk: Desk) {
+    Column(
+        Modifier.width(96.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        desk.entries.forEach { e -> if (e.pinned) key(e.pkg) { DesktopIcon(desk, e.pkg) } }
+    }
+}
+
+@Composable
+private fun DesktopIcon(desk: Desk, pkg: String) {
+    val app = Apps.get(desk.ctx, pkg) ?: return
+    var at by remember { mutableStateOf(IntOffset.Zero) }
+    HoverBox(
+        Modifier.size(88.dp, 96.dp)
+            .onGloballyPositioned { at = IntOffset(it.positionInWindow().x.toInt(), it.positionInWindow().y.toInt()) },
+        radius = 12.dp,
+        onSecondary = { desk.showIconMenu(pkg, at.x, at.y + desk.barH) },
+        onClick = { desk.launch(pkg) },
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Image(app.icon, app.label, Modifier.size(44.dp))
+            Spacer(Modifier.height(6.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(6.dp)).background(C.surface.copy(alpha = 0.72f))
+                    .padding(horizontal = 5.dp, vertical = 2.dp),
+            ) { Label(app.label, 11.sp, C.text, maxLines = 2, align = TextAlign.Center) }
+        }
+    }
+}
+
+/** Right-click or long-press anywhere in this element, with the press position in the desk's coordinates. */
+private fun Modifier.desktopMenu(desk: Desk): Modifier = pointerInput(desk) {
+    awaitEachGesture {
+        val at = awaitFirstDown(requireUnconsumed = false).position
+        val secondary = currentEvent.buttons.isSecondaryPressed
+        val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
+        if (secondary || up == null) desk.showDesktopMenu(at.x.toInt(), at.y.toInt() + desk.barH)
+    }
+}
+
 // ---------------------------------------------------------------- Alt+Tab switcher
 
 @Composable

@@ -232,6 +232,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             ?: tasks.firstOrNull { workspaceOf(it) == target && it.id !in minimized }
         if (wanted != null) ShellClient.request("focus", wanted.id)
         updateDock()
+        updateDesktop()
         svc.scheduleRefresh(80)
     }
 
@@ -471,6 +472,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     // The taskbar also hears every click elsewhere on the monitor, which is our cue that focus may have changed.
     private val taskbar = OverlayWindow(this, focusable = false, onOutside = { svc.burstRefresh() }) { TaskbarContent(this) }
 
+    // The desktop layer: pinned-app icons and the wallpaper's right-click menu. It is shown before the
+    // bar and the dock, so those (and every menu) stay stacked above it.
+    private val desktopWin = OverlayWindow(this, focusable = false) { DesktopContent(this) }
+
     // The dock: Omarchy's separate launcher bar at the bottom, with the apps button, pinned and running apps.
     var dockMode by mutableStateOf(Prefs.dockMode)
         private set
@@ -541,6 +546,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun start() {
         setXiaomiDots(false)
         decor.start()
+        // 1×1 off screen until refresh() knows what the workspace holds: a full-screen touchable
+        // overlay would swallow the first click meant for a window.
+        desktopWin.show(1, 1, Gravity.TOP or Gravity.LEFT, -2, barH)
         showTaskbar()
         updateDock()
         bindMice(offerTouchpad = true)
@@ -630,6 +638,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ui.removeCallbacksAndMessages(null)
         decor.stop()
         taskbar.hide()
+        desktopWin.hide()
         dockWin.hide()
         dockEdge.hide()
         nightWin.hide()
@@ -1161,6 +1170,119 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
     }
 
+    // ---- desktop icons and menu ----
+    //
+    // The desktop layer is an accessibility overlay, so the system stacks it above every app window:
+    // a full-screen touchable layer would swallow each click meant for a window. It therefore covers
+    // the whole desk only while the workspace is empty; with windows open it shrinks to the icon strip
+    // on the left, and moves off screen entirely as soon as a window overlaps that strip. Window
+    // content areas keep every click. The trade-off: with a window open, a right-click on the wallpaper
+    // only reaches the menu where the strip is free - Super+Alt+D opens it from anywhere.
+
+    /** The icon strip's width: one icon column on the left of the desk. */
+    private val desktopStripW get() = dp(96)
+
+    /**
+     * Where the desktop layer may be touchable, in the accessibility overlay above the app windows.
+     * Geometry, not flags, keeps it out of the way: an off-screen window receives nothing, so a
+     * missed update can never eat a click.
+     */
+    private fun updateDesktop() {
+        if (!desktopWin.showing) return
+        val rects = windowRects()
+        val clear = fullscreenId == -1 && rects.isEmpty()
+        if (clear) {
+            desktopWin.layout(deskArea.width(), deskArea.height(), Gravity.TOP or Gravity.LEFT, 0, barH)
+            return
+        }
+        val strip = Rect(0, barH, desktopStripW, screen.height())
+        if (rects.none { Rect.intersects(it, strip) }) {
+            desktopWin.layout(desktopStripW, deskArea.height(), Gravity.TOP or Gravity.LEFT, 0, barH)
+        } else {
+            desktopWin.layout(1, 1, Gravity.TOP or Gravity.LEFT, -2, barH)
+        }
+    }
+
+    /** The rectangles of windows really on this monitor: from the helper, or from accessibility when it is offline. */
+    private fun windowRects(): List<Rect> {
+        if (helper) {
+            return tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }.map { Rect(it.bounds) }
+        }
+        return try {
+            svc.windowsOnAllDisplays.get(id).orEmpty().mapNotNull { w ->
+                if (w.type != AccessibilityWindowInfo.TYPE_APPLICATION) return@mapNotNull null
+                val pkg = w.root?.packageName?.toString()
+                // A window whose owner cannot be read counts as occupied: never risk a click.
+                if (pkg != null && (pkg == ctx.packageName || isHome(pkg))) null else Rect().also { w.getBoundsInScreen(it) }
+            }
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    fun toggleDesktopMenu() {
+        if (popup != null) dismissPopup() else showDesktopMenu(dp(16), barH + dp(8))
+    }
+
+    /** Right-click on the wallpaper: the desktop menu, every entry an action the desk already has. */
+    fun showDesktopMenu(x: Int, y: Int) {
+        hideQuick()
+        hideHelp()
+        hideMenu()
+        popupAt(x, y, listOf(
+            MenuItem("Menu") { toggleMenu() },
+            MenuItem("All apps") { toggleApps() },
+            MenuItem("Theme: ${C.theme.name}") { cycleTheme() },
+            MenuItem("Wallpaper") { cycleWallpaper() },
+            MenuItem(if (gapsEnabled) "Turn window gaps off" else "Turn window gaps on") { toggleGaps() },
+            MenuItem("Dock: ${dockLabel()}") { cycleDock() },
+            MenuItem(if (tilingEnabled) "Turn tiling off" else "Turn tiling on") {
+                setTiling(!tilingEnabled)
+                toast(if (tilingEnabled) "Tiling on" else "Tiling off")
+            },
+            MenuItem("HyperDesk settings") { openSettings() },
+        ))
+    }
+
+    /** Right-click on a desktop icon: its app's actions, the same ones the taskbar menu offers. */
+    fun showIconMenu(pkg: String, x: Int, y: Int) {
+        val items = ArrayList<MenuItem>()
+        items += MenuItem("Open") { launch(pkg) }
+        items += MenuItem(if (pkg in Prefs.pinned) "Unpin from desktop" else "Pin to desktop") { togglePin(pkg) }
+        items += MenuItem("App info") { appInfo(pkg) }
+        if (tasks.any { it.pkg == pkg }) items += MenuItem("Close windows", danger = true) { closeApp(pkg) }
+        popupAt(x, y, items)
+    }
+
+    /** HyperDesk's own settings, on the phone: MainActivity is the phone's screen, not a desk window. */
+    fun openSettings() {
+        try {
+            svc.startActivity(Intent(svc, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            toast("Could not open settings")
+        }
+    }
+
+    fun appInfo(pkg: String) {
+        try {
+            val intent = Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, android.net.Uri.parse("package:$pkg"))
+            svc.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            toast("No app info for that app")
+        }
+    }
+
+    /** A context menu at a point on the desk, shared by the desktop, icon and window menus. */
+    private fun popupAt(x: Int, y: Int, items: List<MenuItem>) {
+        dismissPopup()
+        hideTip()
+        val w = OverlayWindow(this, focusable = false, onOutside = { dismissPopup() }) { PopupContent(items) { dismissPopup() } }
+        val px = x.coerceIn(dp(8), maxOf(dp(8), screen.width() - dp(260)))
+        val py = y.coerceIn(dp(8), maxOf(dp(8), deskArea.bottom - dp(44) * items.size - dp(24)))
+        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, px, py)
+        popup = w
+    }
+
     fun cycleTheme() {
         val ids = Themes.all.map { it.id } + Themes.DYNAMIC
         val next = ids[(ids.indexOf(C.theme.id) + 1).mod(ids.size)]
@@ -1199,6 +1321,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val t = focusedTask()
         when (b.action) {
             Keymap.MENU -> toggleMenu()
+            Keymap.DESKTOP -> toggleDesktopMenu()
             Keymap.APPS -> toggleApps()
             Keymap.SYSTEM_MENU -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG)
             Keymap.LOCK -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
@@ -1648,13 +1771,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         items += MenuItem("New window") { newWindow(t.pkg) }
         items += MenuItem("Move to phone screen") { moveToPhone(t) }
         items += MenuItem("Close", danger = true) { close(t) }
-        dismissPopup()
-        hideTip()
-        val w = OverlayWindow(this, focusable = false, onOutside = { dismissPopup() }) { PopupContent(items) { dismissPopup() } }
-        val px = x.coerceIn(dp(8), maxOf(dp(8), screen.width() - dp(260)))
-        val py = y.coerceIn(dp(8), maxOf(dp(8), deskArea.bottom - dp(44) * items.size - dp(24)))
-        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, px, py)
-        popup = w
+        popupAt(x, y, items)
     }
 
     /** Ask the app for another window of itself. Apps that only allow one will just come to the front. */
@@ -1731,6 +1848,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             )
             entries = computeEntries()
             updateDock()
+            updateDesktop()
         }
     }
 

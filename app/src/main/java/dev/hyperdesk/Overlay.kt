@@ -71,6 +71,23 @@ class OverlayWindow(
         }
     }
 
+    /** Move and resize a shown window, keeping its Compose content (and its place in the window stack). */
+    fun layout(width: Int, height: Int, gravity: Int, x: Int, y: Int) {
+        val v = view ?: return
+        val lp = v.layoutParams as? WindowManager.LayoutParams ?: return
+        if (lp.width == width && lp.height == height && lp.gravity == gravity && lp.x == x && lp.y == y) return
+        lp.width = width
+        lp.height = height
+        lp.gravity = gravity
+        lp.x = x
+        lp.y = y
+        try {
+            desk.wm.updateViewLayout(v, lp)
+        } catch (e: Exception) {
+            android.util.Log.w("HyperDesk", "updateViewLayout failed", e)
+        }
+    }
+
     fun hide() {
         val v = view ?: return
         view = null

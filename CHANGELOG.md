@@ -33,6 +33,10 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 - Night light: a warm amber tint over the monitor, toggled from quick settings or `Super+Shift+N` and kept
   across restarts. It is a 12% non-touchable overlay, so it only shades the monitor (the phone's own night
   display is left alone) and it goes away with the desk.
+- Desktop icons and a desktop menu: pinned apps sit in a column on the left of the wallpaper, and a
+  right-click (or long-press) on empty desktop space opens a menu with the menu, the apps grid, theme,
+  wallpaper, window gaps, dock mode, tiling and HyperDesk settings. Right-clicking an icon offers open,
+  pin/unpin, app info and close windows. `Super+Alt+D` opens the desktop menu from the keyboard.
 
 ### Changed
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,

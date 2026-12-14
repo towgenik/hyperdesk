@@ -28,6 +28,7 @@ data class KeyBinding(
 
 object Keymap {
     const val MENU = "menu"
+    const val DESKTOP = "desktop-menu"
     const val APPS = "apps"
     const val SYSTEM_MENU = "system-menu"
     const val LOCK = "lock"
@@ -79,6 +80,7 @@ object Keymap {
     val bindings: List<KeyBinding> = buildList {
         // ---- menus and help ----
         add(KeyBinding(KeyEvent.KEYCODE_SPACE, MENU, "Menu"))
+        add(KeyBinding(KeyEvent.KEYCODE_D, DESKTOP, "Desktop menu", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SPACE, APPS, "Apps", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_ESCAPE, SYSTEM_MENU, "System menu"))
         add(KeyBinding(KeyEvent.KEYCODE_L, LOCK, "Lock screen", ctrl = true))
