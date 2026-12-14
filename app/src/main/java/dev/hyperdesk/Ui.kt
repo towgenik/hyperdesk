@@ -31,6 +31,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -1337,6 +1340,79 @@ private fun MediaButton(modifier: Modifier, icon: Icon, onClick: () -> Unit) {
         modifier.clip(RoundedCornerShape(14.dp)).background(bg).hoverable(src).mouseClick(onClick = onClick).padding(vertical = 12.dp),
         contentAlignment = Alignment.Center,
     ) { Glyph(icon, C.text, 16.dp) }
+}
+
+// ---------------------------------------------------------------- clipboard history
+
+private fun clipPreview(text: String) =
+    text.replace('\n', ' ').replace('\t', ' ').trim().ifEmpty { "(blank)" }
+
+/**
+ * Clipboard history. Android only shows the clipboard to the focused app, so this focusable panel
+ * reads it when it opens and while it stays open; entries older than that are not seen.
+ * Click or Enter pastes, right-click or the × removes one entry, Clear all empties the list.
+ */
+@Composable
+fun ClipboardPanelContent(desk: Desk) {
+    val entries = desk.clipHistory
+    val list = rememberLazyListState()
+    LaunchedEffect(desk.clipIndex, entries.size) {
+        if (entries.isNotEmpty()) list.animateScrollToItem(desk.clipIndex.coerceIn(0, entries.lastIndex))
+    }
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(14.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Label("Clipboard history", 15.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
+            if (entries.isNotEmpty()) {
+                HoverBox(Modifier.height(28.dp), radius = 8.dp, onClick = { desk.clipClear() }) {
+                    Label("Clear all", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 8.dp))
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (entries.isEmpty()) {
+            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Label("Nothing captured yet", 13.sp, C.text)
+                    Spacer(Modifier.height(4.dp))
+                    Label("Copy something, then open this panel again.", 11.sp, C.dim, align = TextAlign.Center)
+                }
+            }
+        } else {
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = list, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                itemsIndexed(entries) { i, text ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(2.dp)
+                            .background(if (i == desk.clipIndex) C.active else Color.Transparent, RoundedCornerShape(10.dp)),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Row(
+                            Modifier.weight(1f)
+                                .mouseClick(onSecondary = { desk.clipDelete(i) }, onClick = { desk.clipPaste(i) })
+                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Label(clipPreview(text), 12.sp, C.text, maxLines = 2)
+                                Label(if (text.length == 1) "1 character" else "${text.length} characters", 10.sp, C.dim)
+                            }
+                        }
+                        HoverBox(Modifier.size(26.dp), radius = 8.dp, onClick = { desk.clipDelete(i) }) {
+                            Label("×", 14.sp, C.dim)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Label(
+            "Android only shares the clipboard with the focused app: entries are captured when this panel " +
+                "opens and while it stays open, never in the background. Text only, kept in memory.",
+            10.sp, C.dim, maxLines = 3,
+        )
+        Spacer(Modifier.height(4.dp))
+        Label("Click or Enter pastes · right-click or × removes · Esc closes", 10.sp, C.dim)
+    }
 }
 
 /** The theme chooser as a desktop overlay, opened by Super+Ctrl+T or the menu. */

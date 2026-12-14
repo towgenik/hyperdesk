@@ -255,6 +255,15 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.menuRun(); return true }
             }
         }
+        // The clipboard panel: arrows pick, Enter pastes, Delete removes.
+        if (d.clipboardOpen && down && !event.isMetaPressed && !event.isAltPressed) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { d.clipMove(1); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { d.clipMove(-1); return true }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.clipPaste(); return true }
+                KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> { d.clipDelete(); return true }
+            }
+        }
         // Escape closes an open HyperDesk surface first, wherever the key came from.
         if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
             when {
@@ -264,6 +273,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
                 d.menuOpen || d.appsOpen -> { d.hideMenu(); return true }
                 d.quickOpen -> { d.hideQuick(); return true }
                 d.themeOpen -> { d.hideThemePicker(); return true }
+                d.clipboardOpen -> { d.hideClipboard(); return true }
             }
         }
 

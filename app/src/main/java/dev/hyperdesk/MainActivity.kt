@@ -397,7 +397,9 @@ class MainActivity : ComponentActivity() {
                     Shortcut("Meta + ↑ / ↓", "Maximize or restore / minimize")
                     Shortcut("Meta + F  or  F11", "Full screen for the current window")
                     Shortcut("Meta + D", "Show the desktop")
-                    Shortcut("Meta + A", "Quick settings")
+                    Shortcut("Meta + Ctrl + A", "Quick settings")
+                    Shortcut("Meta + A / C / X / V", "Select all, copy, cut and paste in the app")
+                    Shortcut("Meta + Ctrl + V", "Clipboard history")
                     Shortcut("Meta + Shift + S", "Screenshot of the monitor")
                     Shortcut("Alt + F4", "Close the window")
                 }

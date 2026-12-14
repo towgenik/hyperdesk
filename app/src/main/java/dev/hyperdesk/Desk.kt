@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Rect
 import android.view.Display
+import android.view.KeyEvent
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityWindowInfo
 import dev.hyperdesk.shell.ShellClient
@@ -88,6 +89,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "dock" -> a.getOrNull(1)?.toIntOrNull()?.let(::applyDockMode) ?: cycleDock()
             "nightlight" -> if (a.getOrNull(1) == null) toggleNightLight() else { Prefs.nightLight = a[1] == "1"; applyNightLight() }
             "quake" -> toggleQuake()
+            "clipboard" -> toggleClipboard()
+            "clip" -> captureClipboard()
             "record" -> toggleRecording()
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
@@ -175,6 +178,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         const val QUAKE_MAX_LINES = 500
         const val QUAKE_MAX_LINE = 2000
         const val QUAKE_HISTORY = 50
+        const val MAX_CLIP = 20
     }
     private val order = ArrayList<Int>()
 
@@ -582,6 +586,20 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private var tipWin: OverlayWindow? = null
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
 
+    // Clipboard history. Android 10+ only hands the clipboard to the app that has focus (or the default
+    // IME), and accessibility services are not reliably exempt, so nothing is captured in the background:
+    // text is read when the clipboard panel opens (a focusable overlay) and while it stays open. The
+    // helper's `service call clipboard` route is build-dependent, so it is not shipped.
+    private val clipboard get() = svc.getSystemService(android.content.ClipboardManager::class.java)
+    private val clipboardWin = OverlayWindow(this, focusable = true, onOutside = { hideClipboard() }) { ClipboardPanelContent(this) }
+    var clipboardOpen by mutableStateOf(false)
+        private set
+    var clipHistory by mutableStateOf(emptyList<String>())
+        private set
+    var clipIndex by mutableStateOf(0)
+        private set
+    private val clipListener = android.content.ClipboardManager.OnPrimaryClipChangedListener { captureClipboard() }
+
     // Screen recording of the monitor: the helper runs screenrecord, the app only tracks the file.
     var recordingPath by mutableStateOf<String?>(null)
         private set
@@ -686,6 +704,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         dismissPopup()
         hideMenu()
         hideQuick()
+        hideClipboard()
         hideTip()
         hideOverview()
         hideQuake()
@@ -750,7 +769,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleApps() = if (appsOpen) hideMenu() else showApps()
 
     fun showMenu() {
-        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideQuake()
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideQuake(); hideClipboard()
         menuQuery = ""
         menuIndex = 0
         menuIndex = menuSelectable().firstOrNull() ?: 0
@@ -761,7 +780,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun showApps() {
         // Cheap safety net in case an install was missed (the grid updates in place when the list arrives).
         Apps.load(svc)
-        dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideClipboard()
         appsWin.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.CENTER, 0, 0)
         appsOpen = true
     }
@@ -840,7 +859,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             svc.startActivity(Intent(svc, MainActivity::class.java).putExtra("guide", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
         MenuRow("System", header = true),
-        MenuRow("Quick settings", "Super+A") { toggleQuick() },
+        MenuRow("Quick settings", "Super+Ctrl+A") { toggleQuick() },
+        MenuRow("Clipboard history", "Super+Ctrl+V") { toggleClipboard() },
         MenuRow("Console", "Super+`") { toggleQuake() },
         MenuRow("Lock screen", "Super+Ctrl+L") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
         MenuRow("Power menu", "Super+Esc") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
@@ -910,7 +930,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun showOverview() {
         if (overviewOpen) return
-        dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideTip(); switchCancel()
+        dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideClipboard(); hideTip(); switchCancel()
         val list = overviewTasks()
         overviewItems = list.map { OverviewItem(it) }
         overviewIndex = list.indexOfFirst { it.id == topId }.coerceAtLeast(0)
@@ -1028,7 +1048,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleQuake() = if (quakeOpen) hideQuake() else showQuake()
 
     fun showQuake() {
-        dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideThemePicker(); hideOverview(); switchCancel()
+        dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideThemePicker(); hideOverview(); hideClipboard(); switchCancel()
         quakeWin.show(
             WindowManager.LayoutParams.MATCH_PARENT, (screen.height() * 0.45f).toInt(),
             Gravity.TOP, 0, 0,
@@ -1103,7 +1123,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleHelp() = if (helpOpen) hideHelp() else showHelp()
 
     fun showHelp() {
-        hideMenu(); hideQuick(); dismissPopup()
+        hideMenu(); hideQuick(); hideClipboard(); dismissPopup()
         helpWin.show(dp(640), minOf(dp(780), deskArea.height() - dp(40)), Gravity.CENTER, 0, 0)
         helpOpen = true
     }
@@ -1121,7 +1141,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleThemePicker() = if (themeOpen) hideThemePicker() else showThemePicker()
 
     fun showThemePicker() {
-        dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideClipboard()
         themeWin.show(dp(640), minOf(dp(760), deskArea.height() - dp(40)), Gravity.CENTER, 0, 0)
         themeOpen = true
     }
@@ -1418,6 +1438,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) { toast("No voice assistant on this phone") }
             Keymap.QUICK -> toggleQuick()
+            Keymap.SELECT_ALL -> ctrlKey(KeyEvent.KEYCODE_A)
+            Keymap.COPY -> ctrlKey(KeyEvent.KEYCODE_C)
+            Keymap.CUT -> ctrlKey(KeyEvent.KEYCODE_X)
+            Keymap.PASTE -> if (clipboardOpen) clipPaste() else ctrlKey(KeyEvent.KEYCODE_V)
+            Keymap.CLIPBOARD -> toggleClipboard()
             Keymap.FOCUS_LEFT -> focusDir(-1, 0)
             Keymap.FOCUS_RIGHT -> focusDir(1, 0)
             Keymap.FOCUS_UP -> focusDir(0, -1)
@@ -1561,7 +1586,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun toggleQuick() = if (quickOpen) hideQuick() else {
-        dismissPopup(); hideMenu(); hideHelp()
+        dismissPopup(); hideMenu(); hideHelp(); hideClipboard()
         quickWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(12), barH + dp(12))
         quickOpen = true
     }
@@ -1569,6 +1594,80 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun hideQuick() {
         quickWin.hide()
         quickOpen = false
+    }
+
+    // ---- clipboard ----
+
+    fun toggleClipboard() = if (clipboardOpen) hideClipboard() else showClipboard()
+
+    fun showClipboard() {
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideQuake(); hideThemePicker(); hideOverview(); switchCancel()
+        clipIndex = 0
+        clipboardWin.show(dp(480), minOf(dp(560), deskArea.height() - dp(40)), Gravity.CENTER, 0, 0)
+        clipboardOpen = true
+        try { clipboard.addPrimaryClipChangedListener(clipListener) } catch (_: Exception) {}
+        // The window takes focus a moment after it is added, and Android shares the clipboard with the
+        // focused app only.
+        ui.postDelayed({ if (clipboardOpen) captureClipboard() }, 150)
+    }
+
+    fun hideClipboard() {
+        if (!clipboardOpen) return
+        clipboardWin.hide()
+        clipboardOpen = false
+        try { clipboard.removePrimaryClipChangedListener(clipListener) } catch (_: Exception) {}
+    }
+
+    /** The clipboard's text, or null when Android does not hand it over (no focus, or no text item). */
+    private fun readClipboard(): String? {
+        return try {
+            val clip = clipboard.primaryClip ?: return null
+            (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).text?.toString() }
+                .joinToString("\n").ifEmpty { null }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    /** Remember the clipboard's text, newest first. In memory only: clipboard text can be passwords. */
+    fun captureClipboard() {
+        val text = readClipboard()
+        // Android 10+ hides the clipboard from apps without focus: "unavailable" is the expected answer
+        // whenever no HyperDesk overlay has it, and what a device check should look for.
+        android.util.Log.i("HyperDesk", "clipboard capture: ${text?.let { "${it.length} chars" } ?: "unavailable"}")
+        if (text == null) return
+        clipHistory = (listOf(text) + clipHistory.filter { it != text }).take(MAX_CLIP)
+        clipIndex = 0
+    }
+
+    fun clipMove(dir: Int) {
+        if (clipHistory.isEmpty()) return
+        clipIndex = (clipIndex + dir).mod(clipHistory.size)
+    }
+
+    fun clipDelete(index: Int = clipIndex) {
+        if (index !in clipHistory.indices) return
+        clipHistory = clipHistory.filterIndexed { i, _ -> i != index }
+        clipIndex = clipIndex.coerceAtMost(clipHistory.size - 1).coerceAtLeast(0)
+    }
+
+    fun clipClear() {
+        clipHistory = emptyList()
+        clipIndex = 0
+    }
+
+    /** Paste an entry: it becomes the clipboard, then the app gets Ctrl+V (an accessibility paste without the helper). */
+    fun clipPaste(index: Int = clipIndex) {
+        val text = clipHistory.getOrNull(index) ?: return
+        hideClipboard()
+        try { clipboard.setPrimaryClip(android.content.ClipData.newPlainText("HyperDesk", text)) } catch (_: Exception) {}
+        if (helper) sendKey(KeyEvent.KEYCODE_V, KeyEvent.META_CTRL_ON) else svc.pasteOn(id, text)
+    }
+
+    /** Send a Ctrl shortcut to the focused app; an open clipboard panel would take the keys itself. */
+    private fun ctrlKey(code: Int) {
+        hideClipboard()
+        sendKey(code, KeyEvent.META_CTRL_ON)
     }
 
     fun toast(text: String) {
@@ -1702,7 +1801,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (regionOpen) { closeRegion(); return }
         if (regionBusy) return
         if (!helper) { toast("Region screenshot needs the helper"); return }
-        hideQuick(); hideMenu(); hideHelp(); hideThemePicker(); dismissPopup()
+        hideQuick(); hideMenu(); hideHelp(); hideThemePicker(); hideClipboard(); dismissPopup()
         regionBusy = true
         // Let the panels disappear before the capture.
         ui.postDelayed({

@@ -598,15 +598,15 @@ groups interesting, but not for v1.
 
 | Omarchy | Omarchy action | HyperDesk | Status |
 | --- | --- | --- | --- |
-| `Super+A` | Select all (`Ctrl+A`) | Inject `Ctrl+A` into the focused app | deferred (today quick settings) |
-| `Super+C` | Copy | Inject `Ctrl+C` | deferred |
-| `Super+X` | Cut | Inject `Ctrl+X` | deferred |
-| `Super+V` | Paste | Inject `Ctrl+V` | deferred |
-| `Super+Ctrl+V` | Clipboard manager | Clipboard history | deferred (feasibility, §14.3) |
+| `Super+A` | Select all (`Ctrl+A`) | Inject `Ctrl+A` into the focused app | ported |
+| `Super+C` | Copy | Inject `Ctrl+C` | ported |
+| `Super+X` | Cut | Inject `Ctrl+X` | ported |
+| `Super+V` | Paste | Inject `Ctrl+V` | ported |
+| `Super+Ctrl+V` | Clipboard manager | Clipboard history | adapted (focused-app capture, §14.3) |
 
 The mechanism is the helper's `key <display> <code> <meta>` with `META_CTRL_ON`. Android text fields support
-the standard `Ctrl` shortcuts; apps that do not simply ignore them. `Super+A` moves from quick settings to
-select-all only when this lands.
+the standard `Ctrl` shortcuts; apps that do not simply ignore them. Quick settings moved from `Super+A` to
+`Super+Ctrl+A` (Omarchy's audio-panel key).
 
 ### 12.9 System panels
 
@@ -769,18 +769,20 @@ the phone's own notification shade.
 ### 14.2 Quick settings
 
 Existing panel: Wi-Fi, Bluetooth, phone screen, screenshot, volume, media keys. Move it to a top-bar tray click;
-keep `Meta+A`. Add DND and helper status.
+keep `Meta+Ctrl+A`. Add DND and helper status.
 
 ### 14.3 Clipboard history
 
-Feasibility is the open question: Android 10+ restricts clipboard reads to the focused app or the default IME.
-Accessibility services are not reliably exempt. Plan:
+Android 10+ hands the clipboard only to the app that has focus (or the default IME), and accessibility
+services are not reliably exempt. The helper's `service call clipboard` route is build-dependent, so it is
+not shipped. What exists instead:
 
-1. Research (spike): can `DeskService` read `ClipboardManager` while a monitor app or our overlay has focus?
-2. Fallback: a small focused overlay reads the clipboard when the user opens `Meta+V`; history is captured only for
-   copies made while the clipboard palette is open (weak), or
-3. Fallback: the helper can read via `service call clipboard` on some builds - not reliable, do not ship it.
-4. If none works: drop clipboard history from v1 and keep paste (helper `text`), documenting why.
+- `Super+Ctrl+V` opens a focusable clipboard panel. Opening it reads the current clipboard, and a
+  primary-clip listener keeps capturing while it stays open; nothing is captured in the background.
+- The last 20 text entries are kept in memory, newest first (never written to disk), with per-entry delete
+  and clear-all. Click or `Enter` pastes an entry: it becomes the clipboard and the app gets `Ctrl+V` through
+  the helper, or an accessibility paste when the helper is offline.
+- Not captured: copies made while an app has focus (the common case), images and other non-text clips.
 
 ### 14.4 Screenshots
 

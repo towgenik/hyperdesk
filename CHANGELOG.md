@@ -8,6 +8,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- Universal clipboard shortcuts: `Super+A/C/X/V` send select all, copy, cut and paste to the focused app
+  through the helper. `Super+Ctrl+V` opens a clipboard history panel with the last 20 text entries: click
+  or `Enter` pastes one, right-click or × removes it, Clear all empties the list. Android only shares the
+  clipboard with the focused app, so the panel captures it when it opens and while it stays open - never in
+  the background - and the history lives in memory only (text clips only).
 - A Quake console (`Super+grave`): a shell console slides over the top of the monitor and runs what you
   type through the helper as the shell user. The output scrolls and wraps, commands keep a history
   (arrow keys, persisted), `Ctrl+L` or `clear` empties it, and `Esc` puts it away.
@@ -42,6 +47,8 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   through minimize/restore, and closing it empties the scratchpad.
 
 ### Changed
+- Quick settings moved from `Super+A` to `Super+Ctrl+A` (Omarchy's audio-panel key): `Super+A/C/X/V` are
+  now select all, copy, cut and paste in the focused app.
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,
   Nord, Everforest, Kanagawa, Rose Pine, Matte Black, ...) plus **Dynamic**, which takes its palette from
   Android's Material You colours. Settings → Look shows them as swatches, and the wallpaper follows the theme.

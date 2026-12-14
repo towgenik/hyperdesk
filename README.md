@@ -88,7 +88,9 @@ also revoke it under *Wireless debugging → Paired devices*.
 | Meta+D | Show the desktop |
 | Meta+S | Scratchpad |
 | Meta+Alt+S | Send the window to the scratchpad |
-| Meta+A | Quick settings |
+| Meta+A / C / X / V | Select all / copy / cut / paste in the app |
+| Meta+Ctrl+V | Clipboard history |
+| Meta+Ctrl+A | Quick settings |
 | Meta+1 … 9 | Taskbar apps |
 | Meta+Shift+S | Screenshot of the monitor |
 | Meta+Shift+Alt+S | Region screenshot |

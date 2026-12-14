@@ -60,6 +60,11 @@ object Keymap {
     const val OVERVIEW = "overview"
     const val QUAKE = "quake"
     const val QUICK = "quick-settings"
+    const val SELECT_ALL = "select-all"
+    const val COPY = "copy"
+    const val CUT = "cut"
+    const val PASTE = "paste"
+    const val CLIPBOARD = "clipboard"
     const val FLOAT = "float"
     const val LAYOUT = "layout"
     const val LAYOUT_BACK = "layout-back"
@@ -132,7 +137,7 @@ object Keymap {
 
         // ---- panels, style and toggles ----
         add(KeyBinding(KeyEvent.KEYCODE_GRAVE, QUAKE, "Quake console"))
-        add(KeyBinding(KeyEvent.KEYCODE_A, QUICK, "Quick settings"))
+        add(KeyBinding(KeyEvent.KEYCODE_A, QUICK, "Quick settings", ctrl = true))
         add(KeyBinding(KeyEvent.KEYCODE_COMMA, NOTIFICATIONS, "Notifications"))
         add(KeyBinding(KeyEvent.KEYCODE_COMMA, CLEAR_NOTIFICATIONS, "Clear notifications", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_COMMA, DISMISS_NOTIFICATION, "Dismiss latest notification", alt = true))
@@ -153,6 +158,13 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_R, RECORD, "Record the screen", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_C, SCREENSHOT, "Screenshot", ctrl = true, alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SYSRQ, SCREENSHOT, "Screenshot", meta = false))
+
+        // ---- clipboard: the universal Ctrl shortcuts, sent to the focused app ----
+        add(KeyBinding(KeyEvent.KEYCODE_A, SELECT_ALL, "Select all in the app"))
+        add(KeyBinding(KeyEvent.KEYCODE_C, COPY, "Copy"))
+        add(KeyBinding(KeyEvent.KEYCODE_X, CUT, "Cut"))
+        add(KeyBinding(KeyEvent.KEYCODE_V, PASTE, "Paste"))
+        add(KeyBinding(KeyEvent.KEYCODE_V, CLIPBOARD, "Clipboard history", ctrl = true))
     }
 
     fun match(event: KeyEvent): KeyBinding? = bindings.firstOrNull {
