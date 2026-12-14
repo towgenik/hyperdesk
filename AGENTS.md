@@ -104,6 +104,29 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - Sprint 2: night light, Quake console, screen recording, desktop icons
+
+Merged into `experimental` (4 commits, not pushed yet):
+
+- **Night light** (`Super+Shift+N`, quick settings tile): a 12% amber, non-touchable overlay on the monitor,
+  persisted across restarts. The system night display was deliberately not used: it is device-wide and would
+  tint the phone panel too.
+- **Quake console** (`Super+grave`): a top console that runs typed commands through the helper as the shell
+  user, with wrapping output, persisted history and Ctrl+L. Keys go to the field while it is open. Known
+  limit: a non-terminating command keeps it "running" - the helper `sh` has no timeout.
+- **Screen recording** (`Super+Shift+R` or the quick settings tile): the helper runs `screenrecord
+  --display-id` against the monitor, the tile shows a red dot, and the MP4 is finalized with SIGINT and
+  scanned into MediaStore. screenrecord's three-minute limit.
+- **Desktop icons and menu**: pinned apps in a left column on the wallpaper; right-click (or long-press) on
+  empty space opens the desktop menu (menu, apps, theme, wallpaper, gaps, dock, tiling, settings). The desktop
+  layer is touchable only where no window covers it (full desk when empty, a 96dp strip otherwise), so app
+  windows keep every click. `Super+Alt+D` opens the menu from the keyboard.
+
+Verified: each branch compiled alone; the merged tree passes `:app:assembleDebug` with JDK 17 (conflicts
+resolved in Keymap constants, Desk debug hooks, the Ui Icon enum and CHANGELOG). Still open: runtime
+verification on a device for all of it (the emulator's configured install was not replaced), plus the
+helper-state gaps noted above.
+
 ### 2026-12-14 - Sprint 1: call banner, region screenshots, dock polish, overview
 
 Merged into `experimental` (4 commits, not pushed yet):
