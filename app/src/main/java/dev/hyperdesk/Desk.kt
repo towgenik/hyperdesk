@@ -921,6 +921,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                     Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 0,
                 )
             } else {
+                hideTip()
                 dockWin.hide()
             }
         }
@@ -1139,7 +1140,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private val hideToast = Runnable { toastWin.hide() }
 
-    fun showTip(anchorX: Int, text: String, pkg: String? = null) {
+    fun showTip(anchorX: Int, text: String, pkg: String? = null, fromBottom: Boolean = false) {
         hideTip()
         if (popup != null || menuOpen || appsOpen) return
         tipText = text
@@ -1147,7 +1148,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         tipTask = t?.id ?: -1
         if (t != null) loadPreviews(listOf(t))
         val w = OverlayWindow(this, focusable = false, touchable = false) { TipContent(tipText, previews[tipTask]) }
-        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, maxOf(dp(4), anchorX - dp(8)), barH + dp(6))
+        if (fromBottom) {
+            // Just above the dock.
+            w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(62))
+        } else {
+            w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, maxOf(dp(4), anchorX - dp(8)), barH + dp(6))
+        }
         tipWin = w
     }
 
@@ -1657,6 +1663,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun togglePin(pkg: String) {
         val p = Prefs.pinned
         Prefs.pinned = if (pkg in p) p - pkg else p + pkg
+        entries = computeEntries()
+    }
+
+    /** Drag-to-reorder in the dock: [order] is the visible pinned apps in their new order. */
+    fun reorderPinned(order: List<String>) {
+        val p = Prefs.pinned
+        var i = 0
+        val merged = p.map { if (it in order && i < order.size) order[i++] else it }
+        if (merged == p) return
+        Prefs.pinned = merged
         entries = computeEntries()
     }
 }

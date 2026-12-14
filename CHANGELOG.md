@@ -17,6 +17,8 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 - Incoming calls from the phone show a banner at the top of the monitor with the caller and the notification's
   own answer/decline buttons. It follows the call from ringing to active and goes away when the call ends; a
   banner without buttons opens the call app when tapped.
+- Dock polish: hovering an icon shows its label just above the dock (with a window preview when the app is
+  running), and pinned icons can be dragged into a new order, which the dock remembers.
 
 ### Changed
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,

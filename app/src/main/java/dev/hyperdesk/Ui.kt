@@ -13,6 +13,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.hoverable
@@ -64,8 +66,11 @@ import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.isTertiaryPressed
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
@@ -93,6 +98,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -103,8 +109,9 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -423,20 +430,37 @@ fun DockEdge(desk: Desk) {
     Box(Modifier.fillMaxSize().hoverable(src).mouseClick { desk.revealDock(true) })
 }
 
+/** Drag-to-reorder state shared by the dock's pinned icons. */
+private class DockDrag {
+    var from by mutableStateOf(-1)
+    var to by mutableStateOf(-1)
+    var dx by mutableStateOf(0f)
+    val active get() = from >= 0
+}
+
 /** Omarchy's separate dock: the apps button plus pinned and running apps, at the bottom of the monitor. */
 @Composable
 fun DockContent(desk: Desk) {
     val src = remember { MutableInteractionSource() }
     val hovered by src.collectIsHoveredAsState()
     var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(hovered) {
-        if (hovered) {
+    val drag = remember { DockDrag() }
+    // Pinned apps come first in the entries, so their index is also their place in Prefs.pinned.
+    val pins = desk.entries.count { it.pinned }
+    LaunchedEffect(hovered, drag.active) {
+        if (hovered || drag.active) {
             entered = true
-            // Keep it up while the pointer rests here, even if no new motion events arrive.
+            // Keep it up while the pointer rests here or a drag is in progress, even if no new motion events arrive.
             while (true) { desk.keepDock(); delay(1000) }
         } else if (entered) {
             desk.revealDock(false)
         }
+    }
+    fun drop(from: Int, to: Int) {
+        if (from == to || from !in 0 until pins || to !in 0 until pins) return
+        val order = desk.entries.filter { it.pinned }.map { it.pkg }.toMutableList()
+        order.add(to, order.removeAt(from))
+        desk.reorderPinned(order)
     }
     val shape = RoundedCornerShape(18.dp)
     Box(Modifier.hoverable(src)) {
@@ -449,33 +473,97 @@ fun DockContent(desk: Desk) {
             ) {
                 HoverBox(Modifier.size(44.dp), selected = desk.appsOpen, onClick = { desk.toggleApps() }) { StartGlyph() }
                 Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(26.dp).background(C.stroke))
-                desk.entries.forEach { e -> key(e.pkg) { DockButton(desk, e) } }
+                desk.entries.forEachIndexed { i, e ->
+                    key(e.pkg) { DockButton(desk, e, i, pins, drag, onDrop = ::drop) }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun DockButton(desk: Desk, e: BarEntry) {
+private fun DockButton(desk: Desk, e: BarEntry, index: Int, pins: Int, drag: DockDrag, onDrop: (Int, Int) -> Unit) {
     val app = Apps.get(desk.ctx, e.pkg) ?: return
     var x by remember { mutableStateOf(0) }
     var hovered by remember { mutableStateOf(false) }
+    val itemW = with(LocalDensity.current) { 48.dp.toPx() }
+    val mine = drag.active && drag.from == index
+    // Other pinned icons slide out of the way of the dragged one.
+    val shift = when {
+        !drag.active || mine -> 0f
+        drag.from < drag.to && index in drag.from + 1..drag.to -> -itemW
+        drag.to < drag.from && index in drag.to until drag.from -> itemW
+        else -> 0f
+    }
+    LaunchedEffect(hovered, drag.active) {
+        if (hovered && !drag.active) {
+            delay(450)
+            desk.showTip(x, app.label, if (e.running) e.pkg else null, fromBottom = true)
+        } else {
+            desk.hideTip()
+        }
+    }
     val indicator by animateDpAsState(if (e.focused) 16.dp else if (e.running) 6.dp else 0.dp, label = "dockIndicator")
     HoverBox(
-        Modifier.size(46.dp, 44.dp).onGloballyPositioned { x = it.positionInWindow().x.toInt() },
+        Modifier.size(46.dp, 44.dp)
+            .onGloballyPositioned { x = it.positionInWindow().x.toInt() }
+            .zIndex(if (mine) 1f else 0f)
+            .graphicsLayer {
+                translationX = if (mine) drag.dx else shift
+                scaleX = if (mine) 1.1f else 1f
+                scaleY = if (mine) 1.1f else 1f
+            }
+            .pointerInput(e.pkg, e.pinned, index, pins) {
+                if (!e.pinned) return@pointerInput
+                val step = 48.dp.toPx()
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // Right- and middle-click stay menu and close; only the primary button drags.
+                    if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                    var dx = 0f
+                    awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                        change.consume()
+                        dx = over
+                    } ?: return@awaitEachGesture
+                    drag.from = index
+                    drag.to = index
+                    drag.dx = dx
+                    desk.dismissPopup()
+                    desk.hideTip()
+                    horizontalDrag(down.id) { change ->
+                        dx += change.positionChange().x
+                        drag.dx = dx
+                        drag.to = (index + (dx / step).roundToInt()).coerceIn(0, pins - 1)
+                        change.consume()
+                    }
+                    val to = drag.to
+                    drag.from = -1
+                    drag.to = -1
+                    drag.dx = 0f
+                    if (to != index) onDrop(index, to)
+                }
+            },
         selected = e.focused,
         onSecondary = { desk.showPopup(x, desk.menuFor(e), fromBottom = true) },
         onTertiary = { desk.closeApp(e.pkg) },
         onHover = { h -> hovered = h },
-        onClick = { desk.dismissPopup(); desk.onBarClick(e.pkg) },
+        onClick = { desk.dismissPopup(); desk.hideTip(); desk.onBarClick(e.pkg) },
     ) {
-        val lift by animateFloatAsState(if (hovered) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "dockLift")
-        Image(
-            app.icon, app.label,
-            Modifier.size(30.dp).graphicsLayer { translationY = -3.dp.toPx() * lift; scaleX = 1f + 0.1f * lift; scaleY = 1f + 0.1f * lift },
-        )
-        Box(Modifier.fillMaxSize().padding(bottom = 2.dp), contentAlignment = Alignment.BottomCenter) {
-            Box(Modifier.size(indicator, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (e.focused) C.accent else C.dim))
+        Box(Modifier.fillMaxSize()) {
+            val lift by animateFloatAsState(if (hovered) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "dockLift")
+            Image(
+                app.icon, app.label,
+                Modifier.align(Alignment.Center).size(30.dp)
+                    .graphicsLayer { translationY = -3.dp.toPx() * lift; scaleX = 1f + 0.1f * lift; scaleY = 1f + 0.1f * lift },
+            )
+            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(indicator, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (e.focused) C.accent else C.dim))
+            if (drag.active && drag.to == index && drag.from != index) {
+                // Where the dragged icon will land.
+                Box(
+                    Modifier.align(if (drag.to < drag.from) Alignment.CenterStart else Alignment.CenterEnd)
+                        .width(2.dp).height(28.dp).background(C.accent),
+                )
+            }
         }
     }
 }
