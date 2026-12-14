@@ -186,7 +186,7 @@ fun Appear(origin: TransformOrigin = TransformOrigin(0.5f, 1f), content: @Compos
     ) { content() }
 }
 
-enum class Icon { Wifi, Bluetooth, Phone, Camera, Volume, Gear, Prev, Play, Next, Search, Globe, Equals, Moon }
+enum class Icon { Wifi, Bluetooth, Phone, Camera, Record, Volume, Gear, Prev, Play, Next, Search, Globe, Equals, Moon }
 
 /** Small line icons drawn in code, so they stay crisp at any density and need no assets. */
 @Composable
@@ -214,6 +214,10 @@ fun Glyph(icon: Icon, color: Color, size: Dp = 18.dp) = Canvas(Modifier.size(siz
             drawRoundRect(color, Offset(w * 0.08f, h * 0.26f), Size(w * 0.84f, h * 0.58f), CornerRadius(w * 0.1f), style = st)
             drawCircle(color, w * 0.15f, Offset(w * 0.5f, h * 0.55f), style = st)
             line(0.36f, 0.26f, 0.42f, 0.14f); line(0.42f, 0.14f, 0.58f, 0.14f); line(0.58f, 0.14f, 0.64f, 0.26f)
+        }
+        Icon.Record -> {
+            drawCircle(color, w * 0.32f, Offset(w / 2, h / 2))
+            drawCircle(color.copy(alpha = 0.4f), w * 0.44f, Offset(w / 2, h / 2), style = st)
         }
         Icon.Volume -> {
             val p = Path().apply { moveTo(w * 0.1f, h * 0.38f); lineTo(w * 0.28f, h * 0.38f); lineTo(w * 0.5f, h * 0.18f); lineTo(w * 0.5f, h * 0.82f); lineTo(w * 0.28f, h * 0.62f); lineTo(w * 0.1f, h * 0.62f); close() }
@@ -1097,6 +1101,7 @@ fun QuickPanelContent(desk: Desk) {
     var wifi by remember { mutableStateOf<Boolean?>(null) }
     var bt by remember { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(Unit) {
+        desk.refreshRecording()
         ShellClient.request("sh", "settings get global wifi_on; settings get global bluetooth_on") { r ->
             val lines = r?.lines().orEmpty()
             wifi = lines.getOrNull(0)?.trim()?.let { it != "0" && it != "null" }
@@ -1145,6 +1150,8 @@ fun QuickPanelContent(desk: Desk) {
                     Tile(Modifier.weight(1f), Icon.Camera, "Screenshot", false) { desk.screenshot() }
                 }
             }
+            // Outside the helper block: pressing it while the helper is offline says so instead of doing nothing.
+            Tile(Modifier.fillMaxWidth(), Icon.Record, if (desk.recordingPath != null) "Stop recording" else "Record the monitor", false, dot = desk.recordingPath != null) { desk.toggleRecording() }
 
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Tile(Modifier.weight(1f), Icon.Moon, "Night light", desk.nightLight) { desk.toggleNightLight() }
@@ -1216,9 +1223,9 @@ private fun BatteryBadge(level: Int) {
     }
 }
 
-/** A quick-settings tile: icon and label, filled with the accent colour when on. */
+/** A quick-settings tile: icon and label, filled with the accent colour when on, with a red dot while [dot]. */
 @Composable
-private fun Tile(modifier: Modifier, icon: Icon, text: String, on: Boolean, onClick: () -> Unit) {
+private fun Tile(modifier: Modifier, icon: Icon, text: String, on: Boolean, dot: Boolean = false, onClick: () -> Unit) {
     val src = remember { MutableInteractionSource() }
     val hovered by src.collectIsHoveredAsState()
     val bg by animateColorAsState(if (on) C.accent else if (hovered) C.active else C.field, tween(160), label = "tile")
@@ -1233,6 +1240,10 @@ private fun Tile(modifier: Modifier, icon: Icon, text: String, on: Boolean, onCl
         Glyph(icon, fg, 18.dp)
         Spacer(Modifier.width(10.dp))
         Label(text, 13.sp, fg, FontWeight.Medium)
+        if (dot) {
+            Spacer(Modifier.width(8.dp))
+            Box(Modifier.align(Alignment.CenterVertically).size(8.dp).background(C.danger, CircleShape))
+        }
     }
 }
 

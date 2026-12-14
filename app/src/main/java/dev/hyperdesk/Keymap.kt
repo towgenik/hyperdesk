@@ -53,6 +53,7 @@ object Keymap {
     const val SCREENSHOT = "screenshot"
     const val REGION_SCREENSHOT = "region-screenshot"
     const val NIGHT_LIGHT = "night-light"
+    const val RECORD = "record"
     const val OVERVIEW = "overview"
     const val QUAKE = "quake"
     const val QUICK = "quick-settings"
@@ -143,6 +144,7 @@ object Keymap {
         // ---- capture ----
         add(KeyBinding(KeyEvent.KEYCODE_S, SCREENSHOT, "Screenshot", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_S, REGION_SCREENSHOT, "Region screenshot", shift = true, alt = true))
+        add(KeyBinding(KeyEvent.KEYCODE_R, RECORD, "Record the screen", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_C, SCREENSHOT, "Screenshot", ctrl = true, alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_SYSRQ, SCREENSHOT, "Screenshot", meta = false))
     }

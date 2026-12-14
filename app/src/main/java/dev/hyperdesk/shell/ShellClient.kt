@@ -19,9 +19,11 @@ data class Task(
     val bounds: Rect, val scale: Float, val mode: Int, val ffmode: Int, val resizeable: Boolean = true,
 )
 
-/** App-side connection to [ShellServer]. All requests run on one background thread. */
+/** App-side connection to [ShellServer]. Requests run on background threads, never on the caller's. */
 object ShellClient {
     private val io = Executors.newSingleThreadExecutor()
+    // Requests that may wait in the helper (a recording stop waits for the file) must not hold up the io queue.
+    private val slow = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var remote: IBinder? = null
     private val self = Binder()
@@ -69,6 +71,15 @@ object ShellClient {
     fun request(vararg parts: Any, cb: ((String?) -> Unit)? = null) {
         val line = parts.joinToString("\t")
         io.execute {
+            val r = requestSync(line)
+            if (cb != null) main.post { cb(r) }
+        }
+    }
+
+    /** Like [request], but on its own thread: for helper calls that can block for seconds. */
+    fun requestSlow(vararg parts: Any, cb: ((String?) -> Unit)? = null) {
+        val line = parts.joinToString("\t")
+        slow.execute {
             val r = requestSync(line)
             if (cb != null) main.post { cb(r) }
         }

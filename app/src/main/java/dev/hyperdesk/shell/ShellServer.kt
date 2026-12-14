@@ -199,6 +199,7 @@ object ShellServer {
         "key" -> { key(a[1].toInt(), a[2].toInt(), a.getOrNull(3)?.toIntOrNull() ?: 0); "" }
         "shot" -> shot(a[1].toInt())
         "capture" -> capture(a[1].toInt(), a[2])
+        "record" -> Recorder.command(a.drop(1))
         "sh" -> sh(a.drop(1).joinToString(" "))
         else -> throw IllegalArgumentException("unknown command ${a[0]}")
     }
@@ -320,6 +321,126 @@ object ShellServer {
         val out = sh("screencap -d $physical -p '$path' && test -s '$path' || echo failed")
         if (out.contains("failed")) throw IllegalStateException("screencap failed")
         return path
+    }
+
+    /**
+     * Records one display with screenrecord: "record start <displayId> [seconds]", "record stop", or
+     * "record" for the state. The helper keeps the process, so a recording outlives the app and can be
+     * stopped later; stopping sends SIGINT, which makes screenrecord finish the MP4 instead of leaving
+     * a truncated file. The process's time limit ends it on its own, and the state falls back to idle.
+     */
+    object Recorder {
+        private const val DIR = "/sdcard/Movies/HyperDesk"
+        private const val DEFAULT_LIMIT = 180
+        private var proc: Process? = null
+        private var path: String? = null
+        private var pid = -1
+        private var endsAt = 0L
+        private var lastSaved: String? = null
+        private var displayIdSupported: Boolean? = null
+
+        @Synchronized
+        fun command(args: List<String>): String = when (args.firstOrNull()) {
+            "start" -> start(args.getOrNull(1)?.toIntOrNull() ?: throw IllegalArgumentException("no display"), args.getOrNull(2)?.toIntOrNull())
+            "stop" -> stop()
+            else -> status()
+        }
+
+        private fun secondsLeft() = ((endsAt - android.os.SystemClock.uptimeMillis()) / 1000).coerceAtLeast(0)
+
+        @Synchronized
+        private fun status(): String {
+            val p = proc
+            if (p != null && p.isAlive) return "recording\t$path\t${secondsLeft()}"
+            val saved = lastSaved
+            lastSaved = null
+            return if (saved != null) "saved\t$saved" else "idle"
+        }
+
+        @Synchronized
+        private fun start(displayId: Int, seconds: Int?): String {
+            val p = proc
+            if (p != null && p.isAlive) return "recording\t$path\t${secondsLeft()}"
+            proc = null
+            path = null
+            pid = -1
+            lastSaved = null
+            val limit = (seconds ?: DEFAULT_LIMIT).coerceIn(5, DEFAULT_LIMIT)
+            val unique = displayUniqueId(displayId) ?: throw IllegalStateException("no display")
+            if (!unique.startsWith("local:")) throw IllegalStateException("not a physical display")
+            val physical = unique.substringAfter("local:")
+            sh("mkdir -p $DIR")
+            val file = "$DIR/HyperDesk_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
+            // Without --display-id screenrecord falls back to the phone's screen: record anyway, and say which.
+            val onMonitor = supportsDisplayId()
+            val display = if (onMonitor) "--display-id $physical " else ""
+            // sh prints its pid and execs screenrecord, so that pid is the recorder's own (no pidof guessing).
+            val child = ProcessBuilder("sh", "-c", "echo \$\$; exec screenrecord $display--time-limit $limit '$file'")
+                .redirectErrorStream(true).start()
+            val out = child.inputStream.bufferedReader()
+            pid = out.readLine()?.trim()?.toIntOrNull() ?: -1
+            proc = child
+            path = file
+            endsAt = android.os.SystemClock.uptimeMillis() + limit * 1000L
+            thread(isDaemon = true) { try { val buf = CharArray(4096); while (out.read(buf) >= 0) {} } catch (_: Throwable) {} }
+            thread(isDaemon = true) { finish(child, file) }
+            return "started\t$file\t$limit\t${if (onMonitor) "monitor" else "phone"}"
+        }
+
+        /**
+         * Stops the current recording and waits for the file to be finalized. Runs on the request's own
+         * thread: the caller must not be the UI thread (the app sends it on a second executor).
+         */
+        @Synchronized
+        private fun stop(): String {
+            val p = proc ?: return "idle"
+            val file = path ?: return "idle"
+            val childPid = pid
+            proc = null
+            path = null
+            pid = -1
+            lastSaved = null
+            if (p.isAlive) {
+                try {
+                    if (childPid > 0) android.system.Os.kill(childPid, android.system.OsConstants.SIGINT) else p.destroy()
+                } catch (_: Throwable) {
+                    p.destroy()
+                }
+            }
+            try {
+                if (!p.waitFor(10, java.util.concurrent.TimeUnit.SECONDS)) {
+                    p.destroy()
+                    p.waitFor(2, java.util.concurrent.TimeUnit.SECONDS)
+                }
+            } catch (_: Throwable) {}
+            return if (scan(file)) "saved\t$file" else "failed\t$file"
+        }
+
+        /** A recording that ended on its own (time limit): publish it and hand the path to the next status call. */
+        private fun finish(p: Process, file: String) {
+            try { p.waitFor() } catch (_: Throwable) {}
+            synchronized(this) {
+                if (proc !== p) return
+                proc = null
+                path = null
+                pid = -1
+                if (scan(file)) lastSaved = file
+            }
+        }
+
+        /** Publishes [file] to MediaStore with the same broadcast shot() uses; false if there is no usable file. */
+        private fun scan(file: String): Boolean {
+            if (java.io.File(file).length() <= 0) return false
+            sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$file >/dev/null 2>&1")
+            return true
+        }
+
+        private fun supportsDisplayId(): Boolean {
+            displayIdSupported?.let { return it }
+            val yes = sh("screenrecord --help 2>&1").contains("--display-id")
+            displayIdSupported = yes
+            return yes
+        }
     }
 
     /** Minimize = send the task behind the display's home screen; restore = bring it back to the top. */

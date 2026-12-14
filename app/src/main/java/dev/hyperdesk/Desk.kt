@@ -86,6 +86,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "dock" -> a.getOrNull(1)?.toIntOrNull()?.let(::applyDockMode) ?: cycleDock()
             "nightlight" -> if (a.getOrNull(1) == null) toggleNightLight() else { Prefs.nightLight = a[1] == "1"; applyNightLight() }
             "quake" -> toggleQuake()
+            "record" -> toggleRecording()
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "state" -> android.util.Log.i(
@@ -512,6 +513,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         private set
     private var tipWin: OverlayWindow? = null
     private val ui = android.os.Handler(android.os.Looper.getMainLooper())
+
+    // Screen recording of the monitor: the helper runs screenrecord, the app only tracks the file.
+    var recordingPath by mutableStateOf<String?>(null)
+        private set
+    private val recordCheck = Runnable { refreshRecording() }
+    private var recordGen = 0
+    private var recordStopping = false
 
     // Notification toast (top right) and window previews
     var toastNotif by mutableStateOf<Notif?>(null)
@@ -1215,6 +1223,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             }
             Keymap.SCREENSHOT -> screenshot()
             Keymap.REGION_SCREENSHOT -> regionScreenshot()
+            Keymap.RECORD -> toggleRecording()
             Keymap.OVERVIEW -> toggleOverview()
             Keymap.QUAKE -> toggleQuake()
             Keymap.VOICE -> try {
@@ -1408,6 +1417,79 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         // Let the panel disappear before the capture.
         ui.postDelayed({
             ShellClient.request("shot", captureId) { path -> toast(if (path != null) "Screenshot saved to Pictures/Screenshots" else "Screenshot failed") }
+        }, 250)
+    }
+
+    // ---- screen recording ----
+
+    /** The helper records the monitor; ask it for the state, and check back when its time limit runs out. */
+    fun refreshRecording() {
+        ui.removeCallbacks(recordCheck)
+        if (!helper) { recordingPath = null; return }
+        val gen = ++recordGen
+        ShellClient.request("record", "status") { r ->
+            if (gen != recordGen) return@request
+            applyRecording(r)
+        }
+    }
+
+    private fun applyRecording(r: String?) {
+        val a = r?.split('\t')
+        when (a?.getOrNull(0)) {
+            "recording" -> {
+                recordingPath = a.getOrNull(1)
+                // Poll while it runs: an early failure (or the time limit) must flip the tile back.
+                ui.removeCallbacks(recordCheck)
+                ui.postDelayed(recordCheck, 5000L)
+            }
+            "saved" -> { recordingPath = null; toast("Recording saved: ${a.getOrNull(1)}") }
+            else -> {
+                // An explicit "idle" after we saw a recording means it died (a null reply is just the helper being away).
+                if (r != null && recordingPath != null && !recordStopping) toast("Recording failed")
+                recordingPath = null
+            }
+        }
+    }
+
+    fun toggleRecording() {
+        if (!helper) { toast("Recording needs the helper"); return }
+        recordGen++
+        ui.removeCallbacks(recordCheck)
+        if (recordingPath != null) {
+            recordStopping = true
+            // The helper waits for the MP4 to be finalized: that runs on its own thread, never here.
+            ShellClient.requestSlow("record", "stop") { r ->
+                recordStopping = false
+                recordingPath = null
+                val a = r?.split('\t')
+                when (a?.getOrNull(0)) {
+                    "saved" -> toast("Recording saved: ${a.getOrNull(1)}")
+                    "failed" -> toast("Recording failed: ${a.getOrNull(1)}")
+                    // The recording ended before the stop arrived: its saved path is still waiting in the helper.
+                    "idle" -> refreshRecording()
+                    else -> toast("Recording stop failed")
+                }
+            }
+            return
+        }
+        hideQuick()
+        // Let the panel disappear before the first frames.
+        ui.postDelayed({
+            ShellClient.request("record", "start", captureId) { r ->
+                val a = r?.split('\t')
+                if (a == null) { toast("Recording needs the helper"); return@request }
+                if (a.getOrNull(0) != "started" && a.getOrNull(0) != "recording") { toast("Recording failed"); return@request }
+                recordingPath = a.getOrNull(1)
+                toast(
+                    when {
+                        a[0] == "recording" -> "Already recording"
+                        a.getOrNull(3) == "phone" -> "Recording the phone screen"
+                        else -> "Recording the monitor"
+                    },
+                )
+                ui.removeCallbacks(recordCheck)
+                ui.postDelayed(recordCheck, 5000L)
+            }
         }, 250)
     }
 
