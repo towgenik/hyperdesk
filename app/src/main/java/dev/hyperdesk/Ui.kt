@@ -280,14 +280,16 @@ fun TaskbarContent(desk: Desk) {
         else -> Color.Transparent
     }
     Row(Modifier.fillMaxSize().background(bg).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        // Left: the menu and the workspaces, then the running apps (our stand-in for the dock).
+        // Left: the menu and the workspaces. Running apps live in the dock, or here when the dock is off.
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
             HoverBox(Modifier.size(30.dp, 28.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
             Spacer(Modifier.width(6.dp))
             WorkspacePills(desk)
-            Spacer(Modifier.width(8.dp))
-            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
+            if (!desk.dockEnabled) {
+                Spacer(Modifier.width(8.dp))
+                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                    desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
+                }
             }
         }
         // Centre: the clock, like Omarchy's.
@@ -399,6 +401,74 @@ private fun Clock() {
         Label(time, 12.sp, C.text, FontWeight.Medium)
         Spacer(Modifier.width(8.dp))
         Label(date, 10.sp, C.dim)
+    }
+}
+
+// ---------------------------------------------------------------- dock
+
+/** A few pixels along the bottom edge that bring the auto-hidden dock back. */
+@Composable
+fun DockEdge(desk: Desk) {
+    val src = remember { MutableInteractionSource() }
+    val hovered by src.collectIsHoveredAsState()
+    LaunchedEffect(hovered) { if (hovered) desk.revealDock(true) }
+    Box(Modifier.fillMaxSize().hoverable(src).mouseClick { desk.revealDock(true) })
+}
+
+/** Omarchy's separate dock: the apps button plus pinned and running apps, at the bottom of the monitor. */
+@Composable
+fun DockContent(desk: Desk) {
+    val src = remember { MutableInteractionSource() }
+    val hovered by src.collectIsHoveredAsState()
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(hovered) {
+        if (hovered) {
+            entered = true
+            // Keep it up while the pointer rests here, even if no new motion events arrive.
+            while (true) { desk.keepDock(); delay(1000) }
+        } else if (entered) {
+            desk.revealDock(false)
+        }
+    }
+    val shape = RoundedCornerShape(18.dp)
+    Box(Modifier.hoverable(src)) {
+        Appear(TransformOrigin(0.5f, 1f)) {
+            Row(
+                Modifier.clip(shape).background(C.surface.copy(alpha = 0.94f)).border(1.dp, C.stroke, shape)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                HoverBox(Modifier.size(44.dp), selected = desk.appsOpen, onClick = { desk.toggleApps() }) { StartGlyph() }
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(26.dp).background(C.stroke))
+                desk.entries.forEach { e -> key(e.pkg) { DockButton(desk, e) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockButton(desk: Desk, e: BarEntry) {
+    val app = Apps.get(desk.ctx, e.pkg) ?: return
+    var x by remember { mutableStateOf(0) }
+    var hovered by remember { mutableStateOf(false) }
+    val indicator by animateDpAsState(if (e.focused) 16.dp else if (e.running) 6.dp else 0.dp, label = "dockIndicator")
+    HoverBox(
+        Modifier.size(46.dp, 44.dp).onGloballyPositioned { x = it.positionInWindow().x.toInt() },
+        selected = e.focused,
+        onSecondary = { desk.showPopup(x, desk.menuFor(e), fromBottom = true) },
+        onTertiary = { desk.closeApp(e.pkg) },
+        onHover = { h -> hovered = h },
+        onClick = { desk.dismissPopup(); desk.onBarClick(e.pkg) },
+    ) {
+        val lift by animateFloatAsState(if (hovered) 1f else 0f, spring(dampingRatio = 0.6f, stiffness = 500f), label = "dockLift")
+        Image(
+            app.icon, app.label,
+            Modifier.size(30.dp).graphicsLayer { translationY = -3.dp.toPx() * lift; scaleX = 1f + 0.1f * lift; scaleY = 1f + 0.1f * lift },
+        )
+        Box(Modifier.fillMaxSize().padding(bottom = 2.dp), contentAlignment = Alignment.BottomCenter) {
+            Box(Modifier.size(indicator, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (e.focused) C.accent else C.dim))
+        }
     }
 }
 

@@ -136,7 +136,8 @@ per-app DPI, media controls, and the phone itself as a touchpad/keyboard.
 - **Top bar**: the only persistent chrome (§7).
 - **Desk area**: everything else, managed by the layout engine.
 - **Phone display**: the touchpad activity, the settings activity, the IME.
-- **Dock/taskbar**: not persistent. The current bottom taskbar becomes the top bar's app section; see §7.3.
+- **Dock**: a separate overlay at the bottom, auto-hiding (§7.4). The top bar keeps its running-app strip
+  only while the dock is off.
 
 ### 6.2 Chrome scale and density
 
@@ -216,11 +217,17 @@ and display settings, power = battery and the phone-screen toggle, calendar = `A
 ### 7.4 The dock
 
 Omarchy has a separate dock at the bottom: pinned apps, running apps, an apps button, auto-hidden once a
-workspace has a window. Android already is an app launcher, so the dock is optional:
+workspace has a window. HyperDesk draws it as its own overlay (`DockContent`), flush with the bottom edge:
 
-- v1: no dock. The apps grid (`Super+Alt+Space`) and the menu cover launching.
-- Later: a dock can be a second overlay if users want it. The current bottom taskbar is the interim dock
-  and is removed once the top bar has parity.
+- **Contents**: the apps button (opens the apps grid), then the taskbar entries - pinned apps first, other
+  running apps after them - with a running dot and an accent underline under the focused app. Right-click
+  opens the app's menu (window actions, pin/unpin, close); middle-click closes all its windows.
+- **Modes** (`Prefs.dockMode`, Settings → Display, `Super+Shift+D` cycles): `auto` (the default: visible
+  while the active workspace is empty, hidden once it has a window), `always`, `off`.
+- **Auto-hide reveal**: a 3dp strip along the bottom edge brings the dock back on hover (or on tap, for a
+  touch screen); it goes away again 4 seconds after the pointer leaves. A dock that is hovering keeps
+  itself alive. Full screen has no dock.
+- While the dock is on, the top bar drops its running-app strip; with the dock off the strip stays there.
 
 ### 7.5 Panels
 

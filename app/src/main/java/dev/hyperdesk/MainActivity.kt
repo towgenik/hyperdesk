@@ -192,6 +192,7 @@ class MainActivity : ComponentActivity() {
         var wallpaper by remember { mutableStateOf(Prefs.wallpaper) }
         var themeId by remember { mutableStateOf(Prefs.themeName) }
         var tiling by remember { mutableStateOf(Prefs.tiling) }
+        var dockMode by remember { mutableStateOf(Prefs.dockMode) }
         var scale by remember { mutableStateOf(Prefs.scale) }
         var dockDnd by remember { mutableStateOf(Prefs.dockDnd) }
         var photoVersion by remember { mutableStateOf(0) }
@@ -316,6 +317,21 @@ class MainActivity : ComponentActivity() {
                         Prefs.tiling = it
                         DeskService.instance?.desk?.setTiling(it)
                     }
+                    Label("Dock", 15.sp, C.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((i, name) in listOf("Auto-hide", "Always", "Off").withIndex()) {
+                            Pill(name, accent = dockMode == i) {
+                                dockMode = i
+                                Prefs.dockMode = i
+                                DeskService.instance?.desk?.applyDockMode(i)
+                            }
+                        }
+                    }
+                    Label(
+                        "The bar at the bottom of the monitor with the apps button, pinned and running apps. Auto-hide " +
+                            "leaves it out while the workspace has windows; the bottom edge brings it back. Super+Shift+D cycles it.",
+                        13.sp, C.dim, maxLines = 4,
+                    )
                 }
 
                 Card("Phone as touchpad") {

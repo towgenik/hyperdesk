@@ -81,6 +81,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "open" -> a.getOrNull(1)?.let(::launch)
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
             "theme" -> { C.applyTo(a.getOrNull(1) ?: Themes.DEFAULT, svc); decor.reloadWallpaper() }
+            "dock" -> a.getOrNull(1)?.toIntOrNull()?.let(::applyDockMode) ?: cycleDock()
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "state" -> android.util.Log.i(
@@ -134,6 +135,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ShellClient.request("focus", t.id)
         // A hair-thin strip along the top edge: pushing the pointer against it offers the way out.
         fsEdge.show(WindowManager.LayoutParams.MATCH_PARENT, dp(2), Gravity.TOP, 0, 0)
+        updateDock()
         hideSystemNav(true)
         toast("Full screen · Meta+F, F11 or the top edge to leave")
         svc.scheduleRefresh(60)
@@ -148,6 +150,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ui.removeCallbacks(hideFsPill)
         fsPill.hide()
         showTaskbar()
+        updateDock()
         tasks.firstOrNull { it.id == id }?.let { t ->
             applyBounds(t, restore.remove(id) ?: fit(Prefs.bounds(t.pkg) ?: defaultBounds()))
         }
@@ -218,6 +221,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val wanted = wsFocus[target]?.let { id -> tasks.firstOrNull { it.id == id } }
             ?: tasks.firstOrNull { workspaceOf(it) == target && it.id !in minimized }
         if (wanted != null) ShellClient.request("focus", wanted.id)
+        updateDock()
         svc.scheduleRefresh(80)
     }
 
@@ -456,6 +460,17 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     // The taskbar also hears every click elsewhere on the monitor, which is our cue that focus may have changed.
     private val taskbar = OverlayWindow(this, focusable = false, onOutside = { svc.burstRefresh() }) { TaskbarContent(this) }
+
+    // The dock: Omarchy's separate launcher bar at the bottom, with the apps button, pinned and running apps.
+    var dockMode by mutableStateOf(Prefs.dockMode)
+        private set
+    var dockVisible by mutableStateOf(false)
+        private set
+    private var dockRevealed = false
+    private val dockWin = OverlayWindow(this, focusable = false) { DockContent(this) }
+    private val dockEdge = OverlayWindow(this, focusable = false) { DockEdge(this) }
+    private val hideDock = Runnable { revealDock(false) }
+    val dockEnabled get() = dockMode != Prefs.DOCK_OFF
     private val menuWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { MenuContent(this) }
     private val appsWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { StartMenuContent(this) }
     private var popup: OverlayWindow? = null
@@ -501,6 +516,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         setXiaomiDots(false)
         decor.start()
         showTaskbar()
+        updateDock()
         bindMice(offerTouchpad = true)
         if (Prefs.panelOff) setPanel(false)
         ShellClient.request("fixnav")
@@ -580,6 +596,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ui.removeCallbacksAndMessages(null)
         decor.stop()
         taskbar.hide()
+        dockWin.hide()
+        dockEdge.hide()
         setXiaomiDots(true)
         ShellClient.request("mouse", -1)
         ShellClient.request("pointer_stop")
@@ -703,6 +721,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Wallpaper", "Super+Ctrl+W") { cycleWallpaper() },
         MenuRow("Bar background", "clear / glassy / opaque") { cycleBarBackground() },
         MenuRow(if (barHidden) "Show the bar" else "Hide the bar", "Super+Shift+Space") { toggleBar() },
+        MenuRow("Dock: ${dockLabel()}", "Super+Shift+D") { cycleDock() },
         MenuRow(if (gapsEnabled) "Turn window gaps off" else "Turn window gaps on", "Super+Shift+Backspace") { toggleGaps() },
         MenuRow(if (fullscreenDesk) "Leave full screen desktop" else "Full screen desktop", "Super+Ctrl+Alt+F") { toggleFullscreenDesk() },
         MenuRow("Setup", header = true),
@@ -716,14 +735,20 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Power menu", "Super+Esc") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
     )
 
-    fun showPopup(anchorX: Int, items: List<MenuItem>) {
+    fun showPopup(anchorX: Int, items: List<MenuItem>, fromBottom: Boolean = false) {
         dismissPopup()
         hideTip()
         val w = OverlayWindow(this, focusable = false, onOutside = { dismissPopup() }) {
             PopupContent(items) { dismissPopup() }
         }
         val x = anchorX.coerceIn(dp(8), maxOf(dp(8), screen.width() - dp(260)))
-        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, x, barH + dp(8))
+        // A dock menu opens above the dock instead of under the top bar.
+        val y = if (fromBottom) {
+            (screen.height() - dp(66) - dp(42) * items.size - dp(12)).coerceAtLeast(dp(8))
+        } else {
+            barH + dp(8)
+        }
+        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, x, y)
         popup = w
     }
 
@@ -820,11 +845,84 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         fullscreenDesk = !fullscreenDesk
         if (barHidden != fullscreenDesk) toggleBar()
         if (gapsEnabled == fullscreenDesk) toggleGaps()
+        updateDock()
     }
 
     fun toggleBar() {
         barHidden = !barHidden
         if (barHidden) taskbar.hide() else showTaskbar()
+    }
+
+    // ---- dock ----
+
+    fun dockLabel() = when (dockMode) {
+        Prefs.DOCK_ALWAYS -> "always visible"
+        Prefs.DOCK_OFF -> "off"
+        else -> "auto-hide"
+    }
+
+    fun cycleDock() {
+        applyDockMode((dockMode + 1) % 3)
+        toast("Dock: ${dockLabel()}")
+    }
+
+    fun applyDockMode(mode: Int) {
+        dockMode = mode.coerceIn(Prefs.DOCK_AUTO, Prefs.DOCK_OFF)
+        Prefs.dockMode = dockMode
+        dockRevealed = false
+        updateDock()
+    }
+
+    /** The bottom edge was reached (hover, or a tap on a touch screen): bring the dock in. */
+    fun revealDock(on: Boolean) {
+        ui.removeCallbacks(hideDock)
+        if (on) {
+            dockRevealed = true
+            updateDock()
+            // A tap, or a pointer that never sends a hover exit, must not pin it forever.
+            ui.postDelayed(hideDock, 4000)
+        } else {
+            if (!dockRevealed) return
+            dockRevealed = false
+            updateDock()
+        }
+    }
+
+    /** A hovered dock keeps itself out while the pointer rests on it, even without new motion events. */
+    fun keepDock() {
+        if (!dockRevealed) return
+        ui.removeCallbacks(hideDock)
+        ui.postDelayed(hideDock, 4000)
+    }
+
+    /**
+     * Auto-hide: the dock is out of the way as soon as the workspace has a window, and the bottom edge
+     * brings it back. With an empty workspace (or "always") it stays. Full screen has no dock at all.
+     */
+    private fun updateDock() {
+        val blocked = fullscreenId != -1 || fullscreenDesk
+        val want = !blocked && when (dockMode) {
+            Prefs.DOCK_ALWAYS -> true
+            Prefs.DOCK_OFF -> false
+            else -> dockRevealed || !workspaceHasWindows(workspace)
+        }
+        if (want != dockVisible) {
+            dockVisible = want
+            if (want) {
+                dockWin.show(
+                    WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 0,
+                )
+            } else {
+                dockWin.hide()
+            }
+        }
+        val edge = dockMode == Prefs.DOCK_AUTO && !want && !blocked
+        if (edge && !dockEdge.showing) {
+            dockEdge.show(WindowManager.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM, 0, 0)
+        } else if (!edge && dockEdge.showing) {
+            dockEdge.hide()
+        }
     }
 
     fun cycleTheme() {
@@ -874,6 +972,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.MAXIMIZE -> t?.let { toggleMaximize(it) }
             Keymap.FULLSCREEN -> if (fullscreenId != -1) exitFullscreen() else t?.let { toggleFullscreen(it) }
             Keymap.TOGGLE_BAR -> toggleBar()
+            Keymap.DOCK -> cycleDock()
             Keymap.NOTIFICATIONS -> toggleQuick()
             Keymap.CLEAR_NOTIFICATIONS -> Notifs.clear()
             Keymap.DISMISS_NOTIFICATION -> Notifs.list.firstOrNull()?.let { Notifs.dismiss(it) }
@@ -1148,6 +1247,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                     .sortedBy { zOrder.indexOf(it.id) },
             )
             entries = computeEntries()
+            updateDock()
         }
     }
 

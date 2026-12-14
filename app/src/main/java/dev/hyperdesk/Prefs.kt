@@ -5,6 +5,13 @@ import android.content.SharedPreferences
 import android.graphics.Rect
 
 object Prefs {
+    /** The dock is out of the way while the workspace has windows and slides back in on demand. */
+    const val DOCK_AUTO = 0
+    /** The dock is always on screen. */
+    const val DOCK_ALWAYS = 1
+    /** No dock: running apps stay in the top bar. */
+    const val DOCK_OFF = 2
+
     private lateinit var sp: SharedPreferences
     lateinit var files: java.io.File
         private set
@@ -82,6 +89,11 @@ object Prefs {
     var barBackground: Int
         get() = sp.getInt("barBackground", 0)
         set(v) = sp.edit().putInt("barBackground", v).apply()
+
+    /** Dock behaviour: [DOCK_AUTO], [DOCK_ALWAYS] or [DOCK_OFF]. */
+    var dockMode: Int
+        get() = sp.getInt("dockMode", DOCK_AUTO)
+        set(v) = sp.edit().putInt("dockMode", v).apply()
 
     /** Window gaps between tiles. */
     var gaps: Boolean

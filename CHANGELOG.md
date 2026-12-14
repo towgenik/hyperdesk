@@ -7,6 +7,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 
 ## [Unreleased]
 
+### Added
+- A dock at the bottom of the monitor with the apps button, pinned and running apps. It auto-hides once the
+  workspace has a window and comes back from the bottom edge; Settings → Display (or `Super+Shift+D`) switches
+  it between auto-hide, always and off.
+
 ### Changed
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,
   Nord, Everforest, Kanagawa, Rose Pine, Matte Black, ...) plus **Dynamic**, which takes its palette from
