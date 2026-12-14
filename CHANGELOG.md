@@ -8,6 +8,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- Window animations: a window that opens fades its frame in and grows it from its centre line instead of
+  appearing all at once, and maximizing or restoring keeps the title bar on the moving window (with its
+  tabs and maximize icon) instead of letting the chrome pop at the end; a tiled window now fills the
+  desk flush under the top bar when maximized. A new "Reduce motion" switch in Settings → Display
+  turns the window animations off.
 - Configuration export and import (Settings → Configuration): every desktop setting goes to one JSON
   file through the system file picker, and an imported file is validated and applied to the running desk
   without a restart. The Wireless debugging pairing, its key, window positions, the clipboard and the

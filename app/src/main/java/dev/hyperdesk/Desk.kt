@@ -2741,12 +2741,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun toggleMaximize(t: Task) {
-        val wa = workArea
         if (isMaximized(t.bounds)) {
             place(t, restore.remove(t.id) ?: Prefs.bounds(t.pkg) ?: defaultBounds())
         } else {
             rememberNormal(t, t.bounds)
-            place(t, wa)
+            // A tiled window has no title bar, so it fills the desk itself instead of leaving room for one.
+            place(t, if (isTiled(t.id)) deskArea else workArea)
         }
     }
 

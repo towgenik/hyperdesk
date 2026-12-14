@@ -245,6 +245,7 @@ class MainActivity : ComponentActivity() {
         var wallpaper by remember(configVersion) { mutableStateOf(Prefs.wallpaper) }
         var themeId by remember(configVersion) { mutableStateOf(Prefs.themeName) }
         var tiling by remember(configVersion) { mutableStateOf(Prefs.tiling) }
+        var reduceMotion by remember(configVersion) { mutableStateOf(Prefs.reduceMotion) }
         var dockMode by remember(configVersion) { mutableStateOf(Prefs.dockMode) }
         var scale by remember(configVersion) { mutableStateOf(Prefs.scale) }
         var dockDnd by remember(configVersion) { mutableStateOf(Prefs.dockDnd) }
@@ -384,6 +385,10 @@ class MainActivity : ComponentActivity() {
                         tiling = it
                         Prefs.tiling = it
                         DeskService.instance?.desk?.setTiling(it)
+                    }
+                    Toggle("Reduce motion", "No window animations on the monitor: new windows and maximize or minimize changes appear at once.", reduceMotion) {
+                        reduceMotion = it
+                        Prefs.reduceMotion = it
                     }
                     Label("Dock", 15.sp, C.text)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

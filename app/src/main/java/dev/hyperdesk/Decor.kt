@@ -59,6 +59,8 @@ class Decor(private val desk: Desk) {
     private var holdId = -1                          // proxy stays up until this window is confirmed in place
     private var hoverId = -1
     private var hover = -1
+    private var firstScene = true                    // the windows already there at start do not animate open
+    private val opened = HashSet<Int>()               // windows that had their open animation
 
     private val bars = HashMap<Int, BarHit>()
     private val handles = ArrayList<Pair<Int, View>>()
@@ -97,12 +99,16 @@ class Decor(private val desk: Desk) {
     /** [list] are the visible windows on the desk, top-most first. */
     fun update(list: List<Task>) {
         wins = list
+        // A window that just became managed gets a short open animation, once. The first scene is
+        // skipped: every window already on the desk would pop at the same time after a restart.
+        if (!firstScene) for (t in list) if (managed(t) && desk.helper && opened.add(t.id)) stage?.open(t.id)
+        firstScene = false
         val now = SystemClock.uptimeMillis()
         val it = pending.entries.iterator()
         while (it.hasNext()) {
             val e = it.next()
             val t = list.firstOrNull { w -> w.id == e.key }
-            if (t == null || t.bounds == bodyOf(e.value.frame) || now > e.value.deadline) it.remove()
+            if (t == null || t.bounds == bodyOf(e.value.frame) || t.bounds == e.value.frame || now > e.value.deadline) it.remove()
         }
         if (raised != -1 && (list.firstOrNull()?.id == raised || now > raisedUntil || list.none { w -> w.id == raised })) raised = -1
         if (holdId != -1 && holdId !in pending) releaseProxy()
@@ -146,7 +152,7 @@ class Decor(private val desk: Desk) {
                 val app = Apps.get(ctx, t.pkg)
                 val r = frame(t)
                 StageView.Win(
-                    r, app?.label ?: t.pkg, app?.icon?.asAndroidBitmap(), t.id == topId, plain = !managed(t),
+                    t.id, r, app?.label ?: t.pkg, app?.icon?.asAndroidBitmap(), t.id == topId, plain = !managed(t),
                     hover = if (t.id == hoverId) hover else -1,
                     maximized = !tiled(t) && managed(t) && desk.isMaximized(bodyOf(r)), noTitle = tiled(t),
                     tabs = desk.groupTabs(t.id),
@@ -309,12 +315,16 @@ class Decor(private val desk: Desk) {
     fun animateTo(t: Task, targetBody: Rect) {
         val s = stage
         val from = frame(t)
-        val to = frameOf(targetBody)
-        if (s == null || find(t.id) == null || !managed(t) || busy) { desk.applyBounds(t, targetBody); return }
+        val noTitle = tiled(t)
+        val to = if (noTitle) Rect(targetBody) else frameOf(targetBody)
+        if (Prefs.reduceMotion || s == null || find(t.id) == null || !managed(t) || busy) { desk.applyBounds(t, targetBody); return }
         ShellClient.snapshot(t.id) { shot ->
             if (shot == null || stage == null) { desk.applyBounds(t, targetBody); return@snapshot }
             liftedId = t.id
-            s.showProxy(from, shot, label(t), icon(t), crop = false)
+            s.showProxy(
+                from, shot, label(t), icon(t), crop = false,
+                maximized = desk.isMaximized(targetBody), tabs = desk.groupTabs(t.id), noTitle = noTitle,
+            )
             park(t)
             pushScene()
             s.animateProxy(to, 1f, 170) {
@@ -329,7 +339,7 @@ class Decor(private val desk: Desk) {
     /** Fade [t] away (towards [toward] if given), running [action] — the real minimize or close — underneath. */
     fun vanish(t: Task, toward: Rect?, action: () -> Unit) {
         val s = stage
-        if (s == null || find(t.id) == null || !managed(t) || busy) { action(); return }
+        if (Prefs.reduceMotion || s == null || find(t.id) == null || !managed(t) || busy) { action(); return }
         val from = frame(t)
         ShellClient.snapshot(t.id) { shot ->
             if (shot == null || stage == null) { action(); return@snapshot }
@@ -704,13 +714,16 @@ class BarPainter(private val d: Float) {
 class StageView(ctx: Context, private val painter: BarPainter, private val barH: Int, private val area: Rect) : View(ctx) {
     /** [plain] windows are not managed by us yet: keep the wallpaper off them but draw no chrome. */
     class Win(
-        val rect: Rect, val label: String, val icon: Bitmap?, val top: Boolean, val plain: Boolean = false,
+        val id: Int, val rect: Rect, val label: String, val icon: Bitmap?, val top: Boolean, val plain: Boolean = false,
         val hover: Int = -1, val maximized: Boolean = false, val noTitle: Boolean = false,
         val tabs: List<GroupTab> = emptyList(),
     )
 
     private val d = ctx.resources.displayMetrics.density
     private var wins: List<Win> = emptyList()
+
+    // The open animation: a window's chrome fades and grows in once, right after the helper placed it.
+    private val opens = HashMap<Int, ValueAnimator>()
 
     // The proxy: a stand-in for one window, drawn from its snapshot.
     private var proxy: RectF? = null
@@ -721,6 +734,9 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     private var alphaP = 1f
     private var label = ""
     private var icon: Bitmap? = null
+    private var maximizedP = false
+    private var tabsP: List<GroupTab> = emptyList()
+    private var noTitleP = false
     private var anim: ValueAnimator? = null
 
     private var snap: Rect? = null
@@ -746,16 +762,37 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
 
     fun setScene(w: List<Win>) { wins = w; invalidate() }
 
+    /** Fade and grow [id]'s chrome in: the helper has just committed the window's bounds. */
+    fun open(id: Int) {
+        if (Prefs.reduceMotion || opens.containsKey(id)) return
+        val a = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 120
+            interpolator = DecelerateInterpolator(1.6f)
+            addUpdateListener { invalidate() }
+            addListener(object : AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: Animator) { opens.remove(id); invalidate() }
+            })
+        }
+        opens[id] = a
+        a.start()
+    }
+
+    private fun openK(id: Int) = (opens[id]?.animatedValue as? Float) ?: 1f
+
     /**
      * Show the stand-in at [r]. With [crop] the snapshot keeps its natural size ([naturalW] x [naturalH]) from
      * the top-left corner, as apps mostly lay out from there; without it the snapshot stretches to fit.
      */
-    fun showProxy(r: Rect, snapshot: Bitmap?, label: String, icon: Bitmap?, crop: Boolean, naturalW: Int = 0, naturalH: Int = 0) {
+    fun showProxy(
+        r: Rect, snapshot: Bitmap?, label: String, icon: Bitmap?, crop: Boolean, naturalW: Int = 0, naturalH: Int = 0,
+        maximized: Boolean = false, tabs: List<GroupTab> = emptyList(), noTitle: Boolean = false,
+    ) {
         anim?.cancel()
         proxy = RectF(r)
         shot = snapshot
         this.label = label; this.icon = icon; this.crop = crop
         this.naturalW = naturalW; this.naturalH = naturalH
+        maximizedP = maximized; tabsP = tabs; noTitleP = noTitle
         alphaP = 1f
         invalidate()
     }
@@ -820,15 +857,24 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
         // Chrome for each window, bottom-most first, never painting over a window stacked above it.
         for ((i, w) in wins.withIndex()) {
             if (w.plain) continue
+            val k = openK(w.id)
             c.save()
             c.clipRect(area)
             for (j in i + 1 until wins.size) c.clipOutRect(wins[j].rect)
+            if (k < 1f) c.saveLayerAlpha(w.rect.left.toFloat(), w.rect.top.toFloat(), w.rect.right.toFloat(), w.rect.bottom.toFloat(), (k * 255).toInt())
             f.set(w.rect)
-            if (!w.noTitle) painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top, tabs = w.tabs)
+            if (!w.noTitle) {
+                c.save()
+                // The bar grows out of its own centre line; the border keeps hugging the window.
+                c.scale(0.96f + 0.04f * k, 0.96f + 0.04f * k, w.rect.exactCenterX(), w.rect.top.toFloat())
+                painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top, tabs = w.tabs)
+                c.restore()
+            }
             f.inset(d / 2, d / 2)
             // The focused window wears the accent border; the rest stay quiet.
             border.color = (if (w.top) C.accent else C.stroke).toArgb()
             c.drawRect(f, border)
+            if (k < 1f) c.restore()
             c.restore()
         }
 
@@ -836,7 +882,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
         proxy?.let { p ->
             val layered = alphaP < 0.995f
             if (layered) c.saveLayerAlpha(p.left - 80 * d, p.top - 80 * d, p.right + 80 * d, p.bottom + 100 * d, (alphaP * 255).toInt())
-            val top = p.top + barH
+            val top = if (noTitleP) p.top else p.top + barH
             c.drawRect(p.left, top, p.right, p.bottom, body)
             val s = shot
             if (s != null) {
@@ -850,9 +896,10 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
                 val z = 56 * d
                 c.drawBitmap(it, null, RectF(p.centerX() - z / 2, p.centerY() - z / 2, p.centerX() + z / 2, p.centerY() + z / 2), bmp)
             }
-            painter.draw(c, p.left, p.top, p.width(), barH.toFloat(), label, icon, false, 0f, -1)
+            if (!noTitleP) painter.draw(c, p.left, p.top, p.width(), barH.toFloat(), label, icon, maximizedP, 0f, -1, tabs = tabsP)
             f.set(p)
             f.inset(d / 2, d / 2)
+            border.color = C.accent.toArgb()
             c.drawRect(f, border)
             if (layered) c.restore()
         }

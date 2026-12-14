@@ -66,6 +66,11 @@ object Prefs {
         get() = sp.getBoolean("notifications", true)
         set(v) = sp.edit().putBoolean("notifications", v).apply()
 
+    /** Turn off the desktop's window animations (open, maximize, minimize) for motion sensitivity. */
+    var reduceMotion: Boolean
+        get() = sp.getBoolean("reduceMotion", false)
+        set(v) = sp.edit().putBoolean("reduceMotion", v).apply()
+
     /** Open the touchpad on the phone when a monitor is connected and no mouse is attached. */
     var autoTouchpad: Boolean
         get() = sp.getBoolean("autoTouchpad", true)
