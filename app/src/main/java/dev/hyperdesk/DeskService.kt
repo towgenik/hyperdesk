@@ -180,6 +180,11 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
 
     override fun onKeyEvent(event: KeyEvent): Boolean {
         val d = desk ?: return false
+        // The Settings recorder is listening for a chord: leave every key to it.
+        if (Keymap.capturing) {
+            metaAlone = false
+            return false
+        }
         val down = event.action == KeyEvent.ACTION_DOWN
         val code = event.keyCode
         if (code == KeyEvent.KEYCODE_META_LEFT || code == KeyEvent.KEYCODE_META_RIGHT) {
@@ -193,16 +198,15 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         }
         if (down) metaAlone = false
 
-        // The Quake console owns the keyboard while it is open: Esc closes it, Super+grave toggles it,
+        // The Quake console owns the keyboard while it is open: Esc closes it, its toggle key puts it away,
         // and everything else is typing for its command line.
         if (d.quakeOpen) {
             if (code == KeyEvent.KEYCODE_ESCAPE) {
                 if (down) d.hideQuake()
                 return true
             }
-            if (code == KeyEvent.KEYCODE_GRAVE && event.isMetaPressed &&
-                !event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed
-            ) {
+            val b = Keymap.match(event)
+            if (b?.action == Keymap.QUAKE) {
                 if (down) {
                     consumedKey = code
                     if (event.repeatCount == 0) d.toggleQuake()
@@ -218,7 +222,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
                 if (code == KeyEvent.KEYCODE_L && event.isCtrlPressed) { d.quakeClear(); return true }
             }
             // Other desktop shortcuts would open their panels over the console: keep them for the console.
-            if (Keymap.match(event) != null) return true
+            if (b != null) return true
             return false
         }
 

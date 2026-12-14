@@ -8,11 +8,14 @@ import android.hardware.display.DisplayManager
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Display
+import android.view.KeyEvent
 import android.view.WindowInsetsController
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +38,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -43,7 +47,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -117,6 +130,7 @@ object Sys {
 
 class MainActivity : ComponentActivity() {
     private var showGuide by mutableStateOf(false)
+    private var showKeys by mutableStateOf(false)
     private val askNotifications = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
         // With or without the permission the service runs; without it the code is typed in the app instead.
         PairingService.start(this)
@@ -182,7 +196,15 @@ class MainActivity : ComponentActivity() {
         // Installs from before pairing was recorded: find out quietly whether we are already paired.
         if (!Prefs.paired) Adb.probe(this)
         showGuide = !Prefs.onboarded || intent.getBooleanExtra("guide", false)
-        setContent { DeskTheme { if (showGuide) SetupGuide() else SettingsScreen() } }
+        setContent {
+            DeskTheme {
+                when {
+                    showGuide -> SetupGuide()
+                    showKeys -> KeymapScreen()
+                    else -> SettingsScreen()
+                }
+            }
+        }
         applySystemBars()
     }
 
@@ -529,17 +551,15 @@ class MainActivity : ComponentActivity() {
                 }
 
                 Card("Keyboard shortcuts") {
+                    Label(
+                        "Every desktop shortcut can be changed. Super+K shows the same list on the monitor.",
+                        13.sp, C.dim, maxLines = 3,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill("Edit shortcuts", accent = true) { showKeys = true }
+                    }
                     Shortcut("Meta", "Open or close the start menu")
                     Shortcut("Alt + Tab", "Switch between windows")
-                    Shortcut("Meta + 1 … 9", "Open or switch to that taskbar app")
-                    Shortcut("Meta + ← / →", "Snap the window to the left or right half")
-                    Shortcut("Meta + ↑ / ↓", "Maximize or restore / minimize")
-                    Shortcut("Meta + F  or  F11", "Full screen for the current window")
-                    Shortcut("Meta + D", "Show the desktop")
-                    Shortcut("Meta + Ctrl + A", "Quick settings")
-                    Shortcut("Meta + A / C / X / V", "Select all, copy, cut and paste in the app")
-                    Shortcut("Meta + Ctrl + V", "Clipboard history")
-                    Shortcut("Meta + Shift + S", "Screenshot of the monitor")
                     Shortcut("Alt + F4", "Close the window")
                 }
 
@@ -599,6 +619,137 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    // ---------------------------------------------------------------- keybinding editor
+
+    @Composable
+    private fun KeymapScreen() {
+        var overrides by remember { mutableStateOf(Keymap.overrides()) }
+        var recording by remember { mutableStateOf<KeyBinding?>(null) }
+        val defaults = remember { Keymap.bindings.associateBy { it.id } }
+        val rows = remember(overrides) { Keymap.effective() }
+        BackHandler {
+            if (recording != null) recording = null else showKeys = false
+        }
+        Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Label("Keyboard shortcuts", 28.sp, C.text, FontWeight.SemiBold)
+                        Label("Tap a shortcut to record a new one. Super+K shows the list on the monitor.", 14.sp, C.dim, maxLines = 2)
+                    }
+                    if (overrides.isNotEmpty()) {
+                        Pill("Reset all") { Keymap.resetOverrides(); overrides = Keymap.overrides() }
+                        Spacer(Modifier.width(10.dp))
+                    }
+                    Pill("Done", accent = true) { showKeys = false }
+                }
+                Card("Actions") {
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        rows.forEach { b ->
+                            val changed = b.id in overrides
+                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                // The reset sits outside the clickable row so a tap on it does not also open the recorder.
+                                Row(
+                                    Modifier.weight(1f).mouseClick { recording = b }
+                                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Label(b.title, 15.sp, C.text)
+                                        if (changed) Label("Default: ${defaults[b.id]?.let { Keymap.label(it) } ?: ""}", 12.sp, C.dim)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Box(
+                                        Modifier.clip(RoundedCornerShape(6.dp))
+                                            .background(if (changed) C.accent else C.field)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                                    ) { Label(Keymap.label(b), 12.sp, if (changed) C.onAccent else C.text, FontWeight.Medium) }
+                                }
+                                if (changed) {
+                                    Spacer(Modifier.width(6.dp))
+                                    HoverBox(Modifier.size(30.dp), onClick = {
+                                        Keymap.resetOverride(b.id)
+                                        overrides = Keymap.overrides()
+                                    }) { Label("×", 18.sp, C.dim) }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            recording?.let { b ->
+                KeyRecorder(b, onCancel = { recording = null }) { c ->
+                    Keymap.setOverride(b.id, c)
+                    overrides = Keymap.overrides()
+                    recording = null
+                }
+            }
+        }
+    }
+
+    /** The "press keys" dialog: records one chord and refuses what the phone or another action owns. */
+    @Composable
+    private fun KeyRecorder(b: KeyBinding, onCancel: () -> Unit, onSave: (Chord) -> Unit) {
+        var held by remember { mutableStateOf<Chord?>(null) }
+        var message by remember { mutableStateOf<String?>(null) }
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+        // The desk also sees every key through its accessibility service: keep it out of the way.
+        DisposableEffect(Unit) {
+            Keymap.capturing = true
+            onDispose { Keymap.capturing = false }
+        }
+        // The scrim swallows taps so a stray click cannot reach the list behind the dialog.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).mouseClick {}, contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(22.dp)
+                    .clip(RoundedCornerShape(18.dp)).background(C.card).border(1.dp, C.stroke, RoundedCornerShape(18.dp))
+                    .padding(22.dp)
+                    .onPreviewKeyEvent { e ->
+                        val code = e.nativeKeyEvent.keyCode
+                        if (e.type != KeyEventType.KeyDown) {
+                            // A released modifier leaves the preview right away.
+                            if (code in Keymap.MODIFIERS) {
+                                val mods = Chord(0, e.isMetaPressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)
+                                held = mods.takeIf { it.meta || it.shift || it.ctrl || it.alt }
+                            }
+                            return@onPreviewKeyEvent true
+                        }
+                        val c = Chord(code, e.isMetaPressed, e.isShiftPressed, e.isCtrlPressed, e.isAltPressed)
+                        held = c
+                        when {
+                            code in Keymap.MODIFIERS -> { message = null; true }
+                            code == KeyEvent.KEYCODE_BACK ||
+                                (code == KeyEvent.KEYCODE_ESCAPE && !c.meta && !c.ctrl && !c.alt && !c.shift) -> { onCancel(); true }
+                            else -> {
+                                val why = Keymap.rejected(c, b.id)
+                                if (why != null) message = why else onSave(c)
+                                true
+                            }
+                        }
+                    }
+                    .focusRequester(focus).focusable(),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                Label(b.title, 18.sp, C.text, FontWeight.SemiBold, maxLines = 2)
+                Label("Press the new shortcut.", 13.sp, C.dim)
+                Box(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.field).padding(vertical = 18.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Label(held?.let { Keymap.label(it) } ?: "…", 16.sp, C.text, FontWeight.Medium) }
+                Label(
+                    message ?: "Esc cancels. Back, Home, Recents, volume and media keys stay with the phone.",
+                    12.sp, if (message != null) C.accent else C.dim, maxLines = 3,
+                )
+                Pill("Cancel") { onCancel() }
+            }
+        }
+    }
+
 
     // ---------------------------------------------------------------- first-run setup guide
 

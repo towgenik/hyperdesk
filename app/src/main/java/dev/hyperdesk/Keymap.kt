@@ -24,7 +24,37 @@ data class KeyBinding(
     val arg: Int = 0,
     /** Repeat while the key is held (resizing, scrolling). */
     val repeat: Boolean = false,
-)
+    /** Stable id for user overrides: the action, or `action#n` when one action owns several bindings. */
+    val id: String = action,
+) {
+    fun chord() = Chord(key, meta, shift, ctrl, alt)
+
+    /** The same binding on another chord; the action, its [arg] and the resize deltas stay. */
+    fun with(c: Chord) = copy(key = c.key, meta = c.meta, shift = c.shift, ctrl = c.ctrl, alt = c.alt)
+}
+
+/** One shortcut chord: the key plus its modifiers. Stored as `keycode:mask` (Super 1, Shift 2, Ctrl 4, Alt 8). */
+data class Chord(
+    val key: Int,
+    val meta: Boolean = false,
+    val shift: Boolean = false,
+    val ctrl: Boolean = false,
+    val alt: Boolean = false,
+) {
+    fun matches(e: KeyEvent) = e.keyCode == key && e.isMetaPressed == meta && e.isShiftPressed == shift &&
+        e.isCtrlPressed == ctrl && e.isAltPressed == alt
+
+    fun encode() = "$key:" +
+        ((if (meta) 1 else 0) or (if (shift) 2 else 0) or (if (ctrl) 4 else 0) or (if (alt) 8 else 0))
+
+    companion object {
+        fun decode(s: String): Chord? {
+            val key = s.substringBefore(':').toIntOrNull() ?: return null
+            val mask = s.substringAfter(':', "").toIntOrNull() ?: return null
+            return Chord(key, meta = mask and 1 != 0, shift = mask and 2 != 0, ctrl = mask and 4 != 0, alt = mask and 8 != 0)
+        }
+    }
+}
 
 object Keymap {
     const val MENU = "menu"
@@ -71,6 +101,7 @@ object Keymap {
     const val LAYOUT_BACK = "layout-back"
     const val WORKSPACE = "workspace"
     const val MOVE_WORKSPACE = "move-workspace"
+    const val MOVE_WORKSPACE_SILENT = "move-workspace-silent"
     const val WORKSPACE_NEXT = "workspace-next"
     const val WORKSPACE_PREV = "workspace-prev"
     const val FOCUS_LEFT = "focus-left"
@@ -90,6 +121,31 @@ object Keymap {
 
     private const val MINUS = KeyEvent.KEYCODE_MINUS
     private const val EQUALS = KeyEvent.KEYCODE_EQUALS
+
+    /** Keys the phone owns: they are never recordable as a shortcut, whatever the modifiers. */
+    private val RESERVED = setOf(
+        KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH,
+        KeyEvent.KEYCODE_POWER, KeyEvent.KEYCODE_SLEEP, KeyEvent.KEYCODE_WAKEUP,
+        KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_VOLUME_DOWN, KeyEvent.KEYCODE_VOLUME_MUTE,
+        KeyEvent.KEYCODE_HEADSETHOOK, KeyEvent.KEYCODE_CALL, KeyEvent.KEYCODE_ENDCALL, KeyEvent.KEYCODE_CAMERA,
+        KeyEvent.KEYCODE_MEDIA_PLAY, KeyEvent.KEYCODE_MEDIA_PAUSE, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+        KeyEvent.KEYCODE_MEDIA_STOP, KeyEvent.KEYCODE_MEDIA_NEXT, KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+        KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_RECORD,
+    )
+
+    /** Keys that only modify others: a chord needs a real key besides them. */
+    val MODIFIERS = setOf(
+        KeyEvent.KEYCODE_META_LEFT, KeyEvent.KEYCODE_META_RIGHT,
+        KeyEvent.KEYCODE_SHIFT_LEFT, KeyEvent.KEYCODE_SHIFT_RIGHT,
+        KeyEvent.KEYCODE_CTRL_LEFT, KeyEvent.KEYCODE_CTRL_RIGHT,
+        KeyEvent.KEYCODE_ALT_LEFT, KeyEvent.KEYCODE_ALT_RIGHT,
+        KeyEvent.KEYCODE_CAPS_LOCK, KeyEvent.KEYCODE_NUM_LOCK, KeyEvent.KEYCODE_SCROLL_LOCK,
+        KeyEvent.KEYCODE_FUNCTION,
+    )
+
+    /** True while the Settings shortcut recorder is open: the desk leaves every key to the app. */
+    @Volatile
+    var capturing = false
 
     val bindings: List<KeyBinding> = buildList {
         // ---- menus and help ----
@@ -137,7 +193,7 @@ object Keymap {
         for (i in 1..9) {
             add(KeyBinding(KeyEvent.KEYCODE_0 + i, WORKSPACE, "Workspace $i", arg = i))
             add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE, "Move to workspace $i", shift = true, arg = i))
-            add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE, "Move silently to workspace $i", shift = true, alt = true, arg = i))
+            add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE_SILENT, "Move silently to workspace $i", shift = true, alt = true, arg = i))
         }
 
         // ---- resizing (Omarchy: Super+-/= adjusts, Shift for height, Alt small, Ctrl big) ----
@@ -180,26 +236,80 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_X, CUT, "Cut"))
         add(KeyBinding(KeyEvent.KEYCODE_V, PASTE, "Paste"))
         add(KeyBinding(KeyEvent.KEYCODE_V, CLIPBOARD, "Clipboard history", ctrl = true))
+    }.withIds()
+
+    /**
+     * Give every binding its override id: the action, or `action#n` when one action owns several
+     * bindings (workspace keys, resize steps, aliases), numbered in table order.
+     */
+    private fun List<KeyBinding>.withIds(): List<KeyBinding> {
+        val counts = groupingBy { it.action }.eachCount()
+        val seen = HashMap<String, Int>()
+        return map { b ->
+            val n = (seen[b.action] ?: 0) + 1
+            seen[b.action] = n
+            if (counts[b.action] == 1) b else b.copy(id = "${b.action}#$n")
+        }
     }
 
-    fun match(event: KeyEvent): KeyBinding? = bindings.firstOrNull {
-        it.key == event.keyCode &&
-            it.meta == event.isMetaPressed &&
-            it.shift == event.isShiftPressed &&
-            it.ctrl == event.isCtrlPressed &&
-            it.alt == event.isAltPressed
+    // ---- user overrides: a map from binding id to chord, kept in [Prefs] ----
+
+    /** The table with the user's overrides applied, in table order: what the dispatcher and the help use. */
+    fun effective(): List<KeyBinding> {
+        val over = overrides()
+        return if (over.isEmpty()) bindings else bindings.map { b -> over[b.id]?.let(b::with) ?: b }
     }
 
-    /** How the help overlay prints a binding: `Super + Shift + Space`. */
-    fun label(b: KeyBinding): String {
+    fun overrides(): Map<String, Chord> = Prefs.keyOverrides.split(',').mapNotNull { entry ->
+        val i = entry.indexOf('=')
+        if (i <= 0) return@mapNotNull null
+        Chord.decode(entry.substring(i + 1))?.let { entry.substring(0, i) to it }
+    }.toMap()
+
+    fun setOverride(id: String, c: Chord) {
+        val b = bindings.firstOrNull { it.id == id } ?: return
+        val map = overrides().toMutableMap()
+        if (b.chord() == c) map.remove(id) else map[id] = c
+        save(map)
+    }
+
+    fun resetOverride(id: String) = save(overrides() - id)
+
+    fun resetOverrides() = save(emptyMap())
+
+    private fun save(map: Map<String, Chord>) {
+        Prefs.keyOverrides = map.entries.joinToString(",") { "${it.key}=${it.value.encode()}" }
+    }
+
+    fun match(event: KeyEvent): KeyBinding? = effective().firstOrNull { it.chord().matches(event) }
+
+    /** Why [c] cannot become the shortcut of [id], or null when it can. */
+    fun rejected(c: Chord, id: String): String? = when {
+        c.key in RESERVED -> "The phone keeps this key"
+        c.key in MODIFIERS -> "Add a key to the modifiers"
+        !c.meta && !free(c) -> "Hold Super too"
+        else -> effective().firstOrNull { it.id != id && it.chord() == c }?.let { "Already used for ${it.title}" }
+    }
+
+    /** Bare function keys and Print Screen are safe on their own; every other key without Super would be
+     *  taken from the apps (typing, Ctrl/Alt shortcuts). */
+    private fun free(c: Chord) =
+        (c.key in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 || c.key == KeyEvent.KEYCODE_SYSRQ) &&
+            !c.shift && !c.ctrl && !c.alt
+
+    /** How a binding or a chord prints: `Super + Shift + Space`. */
+    fun label(b: KeyBinding): String = label(b.chord())
+
+    fun label(c: Chord): String {
         val parts = ArrayList<String>()
-        if (b.meta) parts += "Super"
-        if (b.ctrl) parts += "Ctrl"
-        if (b.alt) parts += "Alt"
-        if (b.shift) parts += "Shift"
-        val key = KeyEvent.keyCodeToString(b.key).removePrefix("KEYCODE_")
-            .replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
-        parts += key
-        return parts.joinToString(" + ")
+        if (c.meta) parts += "Super"
+        if (c.ctrl) parts += "Ctrl"
+        if (c.alt) parts += "Alt"
+        if (c.shift) parts += "Shift"
+        if (c.key != 0 && c.key !in MODIFIERS) parts += keyName(c.key)
+        return if (parts.isEmpty()) "…" else parts.joinToString(" + ")
     }
+
+    private fun keyName(key: Int) = KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_")
+        .replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
 }

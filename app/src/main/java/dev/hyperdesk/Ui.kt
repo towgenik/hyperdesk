@@ -1598,11 +1598,11 @@ fun ThemePickerContent(desk: Desk) {
 
 // ---------------------------------------------------------------- keymap help
 
-/** The Super+K overlay: every desktop shortcut, straight from the keymap table. */
+/** The Super+K overlay: every desktop shortcut with the user's rebinds, straight from the keymap. */
 @Composable
 fun HelpContent(onClose: () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
-    val rows = Keymap.bindings.filter {
+    val rows = Keymap.effective().filter {
         query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) ||
             Keymap.label(it).contains(query.trim(), ignoreCase = true)
     }

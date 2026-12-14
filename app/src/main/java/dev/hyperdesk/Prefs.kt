@@ -92,6 +92,11 @@ object Prefs {
         get() = (sp.getString("shellHistory", "") ?: "").split('\n').filter { it.isNotEmpty() }
         set(v) = sp.edit().putString("shellHistory", v.joinToString("\n")).apply()
 
+    /** Shortcut overrides as `id=key:mods` pairs; the keymap reads and writes them. */
+    var keyOverrides: String
+        get() = sp.getString("keyOverrides", "") ?: ""
+        set(v) = sp.edit().putString("keyOverrides", v).apply()
+
     /** The chosen desktop theme: an Omarchy theme id, or "dynamic" for the OS palette. */
     var themeName: String
         get() = sp.getString("themeName", Themes.DEFAULT) ?: Themes.DEFAULT

@@ -17,6 +17,12 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   editing, delete and reset to defaults) or from a window's menu ("Always float this app", "Never
   float", "Open on workspace N"). The settings app, installers and permission prompts float centred
   by default.
+- Rebindable keyboard shortcuts: Settings → Keyboard shortcuts lists every desktop action with its current
+  chord, and tapping one opens a "press keys" recorder. Overrides live in the app's preferences and are
+  resolved before the built-in table, which stays the fallback; a chord that is already taken is refused,
+  modifier-only chords and the keys the phone owns (Back, Home, Recents, volume, media) are never recorded,
+  every chord needs Super (bare function keys aside), and `Super+K` shows the effective list. Each row can be
+  reset on its own, or all at once.
 - A colour picker: `Super+Print` freezes the monitor and magnifies the pixel under the pointer with its
   hex value; a click copies `#RRGGBB` to the clipboard and closes it. Esc or a right-click cancels.
 - Windows can move between the monitor and the phone screen: "Move to phone screen" in a window's
