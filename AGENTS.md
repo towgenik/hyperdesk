@@ -104,6 +104,23 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-14 - Sprint 4: OSD, colour picker, overview extras, phone transfer
+
+Merged into `experimental` (4 commits, not pushed yet):
+
+- **OSD**: one non-touchable pill at the bottom centre for workspace, layout, dock, theme, interface size,
+  night light and recording state, replacing the matching toasts. Volume is skipped: the desk never receives
+  volume keys.
+- **Colour picker** (`Super+Print`): a frozen capture with a magnifier and the hex of the pixel under the
+  pointer; a click copies it. The capture plumbing is shared with the region picker.
+- **Overview extras**: drag a thumbnail onto a workspace pill to move the window, and the wheel switches
+  workspaces while the overview is open (three snapshot batches per open, capped).
+- **Phone transfer** (`Super+P`, `Super+Shift+P`): move a window to the phone display and pull one back; the
+  window model reconciles without ghosts. The pull picker lists the phone's tasks through the helper.
+
+Verified: each branch compiled alone; the merged tree passes `:app:testDebugUnitTest` and
+`:app:assembleDebug` with JDK 17. Still open: runtime verification on a device.
+
 ### 2026-12-14 - Sprint 3: layout tests, scratchpad, clipboard, window groups
 
 Merged into `experimental` (5 commits, not pushed yet):
