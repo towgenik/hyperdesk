@@ -590,9 +590,12 @@ The keys are the two right of `0` on the keyboard, whatever the layout prints on
 
 ### 12.7 Window groups
 
-`Super+G` group toggle, `Super+Alt+G` move out, `Super+Alt+Tab` cycle, `Super+Alt+1…5` jump, `Super+Alt+Arrow`
-move in, `Super+Ctrl+Left/Right` move inside a group: all **deferred**. Android apps with several windows make
-groups interesting, but not for v1.
+`Super+G` group toggle, `Super+Alt+G` move out, `Super+Alt+Tab` cycle and `Super+Alt+1…5` jump are **ported**
+as a subset: a group is a set of windows on one workspace that share a single tile, with a tab strip (app
+icon, title, close button) in its title bar. The active tab is shown and focused; the rest are parked off
+screen the way a workspace parks its windows. `Super+Alt+Tab` opens the overview instead when the focused
+window is not grouped. `Super+Alt+Arrow` move in and `Super+Ctrl+Left/Right` move inside a group remain
+**deferred**. Groups are session-only: they are keyed by task ids, which do not survive a restart.
 
 ### 12.8 Universal clipboard
 

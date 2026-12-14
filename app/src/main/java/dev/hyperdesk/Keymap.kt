@@ -80,6 +80,10 @@ object Keymap {
     const val MOVE_RIGHT = "move-right"
     const val MOVE_UP = "move-up"
     const val MOVE_DOWN = "move-down"
+    const val GROUP = "group"
+    const val GROUP_OUT = "group-out"
+    const val GROUP_CYCLE = "group-cycle"
+    const val GROUP_TAB = "group-tab"
 
     private const val MINUS = KeyEvent.KEYCODE_MINUS
     private const val EQUALS = KeyEvent.KEYCODE_EQUALS
@@ -117,6 +121,11 @@ object Keymap {
         add(KeyBinding(KeyEvent.KEYCODE_S, SCRATCHPAD_SEND, "Send to scratchpad", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT, "Cycle layout"))
         add(KeyBinding(KeyEvent.KEYCODE_L, LAYOUT_BACK, "Cycle layout back", alt = true))
+        add(KeyBinding(KeyEvent.KEYCODE_G, GROUP, "Group / ungroup"))
+        add(KeyBinding(KeyEvent.KEYCODE_G, GROUP_OUT, "Move out of group", alt = true))
+        // Before the overview binding: Super+Alt+Tab cycles a focused group's tabs, otherwise it opens the overview.
+        add(KeyBinding(KeyEvent.KEYCODE_TAB, GROUP_CYCLE, "Cycle group tabs", alt = true))
+        for (i in 1..5) add(KeyBinding(KeyEvent.KEYCODE_0 + i, GROUP_TAB, "Group tab $i", alt = true, arg = i))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_NEXT, "Next workspace"))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_PREV, "Previous workspace", shift = true))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, OVERVIEW, "Overview", alt = true))

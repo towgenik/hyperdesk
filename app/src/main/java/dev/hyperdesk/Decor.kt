@@ -149,6 +149,7 @@ class Decor(private val desk: Desk) {
                     r, app?.label ?: t.pkg, app?.icon?.asAndroidBitmap(), t.id == topId, plain = !managed(t),
                     hover = if (t.id == hoverId) hover else -1,
                     maximized = !tiled(t) && managed(t) && desk.isMaximized(bodyOf(r)), noTitle = tiled(t),
+                    tabs = desk.groupTabs(t.id),
                 )
             },
         )
@@ -361,6 +362,8 @@ class Decor(private val desk: Desk) {
         private var moved = false
         private var lifted = false
         private var pressed = -1
+        private var tabPressed = -1
+        private var tabClose = false
         private var lastUp = 0L
         private var snap: Rect? = null
         private var grabbed: Task? = null   // the window as it was when the gesture began
@@ -390,6 +393,14 @@ class Decor(private val desk: Desk) {
                         desk.showWindowMenu(e.rawX.toInt(), e.rawY.toInt(), t)
                         return true
                     }
+                    val tabs = desk.groupTabs(taskId)
+                    if (tabs.isNotEmpty()) {
+                        painter.tabAt(e.x + offsetX, 0f, fullWidth.toFloat(), tabs.size)?.let { (i, close) ->
+                            tabPressed = i
+                            tabClose = close
+                            return true
+                        }
+                    }
                     pressed = button(e)
                     downX = e.rawX; downY = e.rawY
                     origin = frame(t)
@@ -401,10 +412,12 @@ class Decor(private val desk: Desk) {
                     if (ordered().firstOrNull()?.id != taskId) raise(t)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (pressed >= 0) return true
+                    if (pressed >= 0 || tabPressed >= 0) return true
                     val dx = (e.rawX - downX).toInt()
                     val dy = (e.rawY - downY).toInt()
                     if (!moved && kotlin.math.abs(dx) < slop && kotlin.math.abs(dy) < slop) return true
+                    // A grouped window is one tile: dragging its tab strip would just break the group.
+                    if (!moved && desk.groupInLayout(taskId)) return true
                     if (!moved) {
                         moved = true
                         busy = true
@@ -448,6 +461,16 @@ class Decor(private val desk: Desk) {
                     if (lifted) s.moveProxy(cur, snap)
                 }
                 MotionEvent.ACTION_UP -> {
+                    if (tabPressed >= 0) {
+                        val tab = desk.groupTabs(taskId).getOrNull(tabPressed)
+                        tabPressed = -1
+                        if (tab != null) {
+                            // A tab other than the shown one is parked off screen, so look it up in the desk.
+                            if (tabClose) desk.tasks.firstOrNull { it.id == tab.id }?.let { desk.close(it) }
+                            else desk.activateTab(tab.id)
+                        }
+                        return true
+                    }
                     val now = SystemClock.uptimeMillis()
                     when {
                         pressed >= 0 -> if (button(e) == pressed) when (pressed) {
@@ -465,13 +488,14 @@ class Decor(private val desk: Desk) {
                             desk.applyBounds(t, bodyOf(target))
                             relayout()
                         }
-                        now - lastUp < 350 -> desk.toggleMaximize(t)
+                        now - lastUp < 350 && desk.groupTabs(taskId).isEmpty() -> desk.toggleMaximize(t)
                     }
                     lastUp = if (moved || pressed >= 0) 0 else now
                     moved = false
                     pressed = -1
                 }
                 MotionEvent.ACTION_CANCEL -> {
+                    tabPressed = -1
                     if (moved) {
                         busy = false
                         liftedId = -1
@@ -544,6 +568,9 @@ class Decor(private val desk: Desk) {
     }
 }
 
+/** One tab in a group's title bar: a member window, its app and whether it is the shown one. */
+class GroupTab(val id: Int, val label: String, val icon: Bitmap?, val active: Boolean)
+
 /** Draws the title bar; shared by the real bar and the drag preview so they look identical. */
 class BarPainter(private val d: Float) {
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1E24.toInt() }
@@ -553,6 +580,7 @@ class BarPainter(private val d: Float) {
     }
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.3f * d; strokeCap = Paint.Cap.ROUND }
     private val hoverBg = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val tabBg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val path = Path()
     private val btnW = 46f * d
@@ -563,9 +591,25 @@ class BarPainter(private val d: Float) {
         return if (x >= width - 3 * btnW - 4 * d && i in 0..2) i else -1
     }
 
+    /** Tab strip geometry: equal tabs between the left edge and the window buttons, null when too narrow. */
+    fun tabEdges(l: Float, w: Float, n: Int): FloatArray? {
+        if (n <= 0) return null
+        val right = l + w - 3 * btnW - 6 * d
+        val tw = (right - l) / n
+        if (tw < 44 * d) return null
+        return FloatArray(n + 1) { l + it * tw }
+    }
+
+    /** Which tab is at [x], and whether its close button was hit, in the same coordinates as [tabEdges]. */
+    fun tabAt(x: Float, l: Float, w: Float, n: Int): Pair<Int, Boolean>? {
+        val edges = tabEdges(l, w, n) ?: return null
+        for (i in 0 until n) if (x >= edges[i] && x < edges[i + 1]) return i to (x >= edges[i + 1] - 20 * d)
+        return null
+    }
+
     fun draw(
         c: Canvas, l: Float, t: Float, w: Float, h: Float, label: String, icon: Bitmap?, maximized: Boolean,
-        radius: Float, hover: Int, active: Boolean = true,
+        radius: Float, hover: Int, active: Boolean = true, tabs: List<GroupTab> = emptyList(),
     ) {
         text.color = (if (active) C.text else C.dim).toArgb()
         bg.color = (if (active) C.surface else C.bar).toArgb()
@@ -574,16 +618,18 @@ class BarPainter(private val d: Float) {
         c.drawPath(path, bg)
         c.drawRect(l, t + h - d, l + w, t + h, line)
         val cy = t + h / 2
-        var x = l + 14 * d + radius * 0.2f
-        if (icon != null) {
-            val s = 22 * d
-            c.drawBitmap(icon, null, RectF(x, cy - s / 2, x + s, cy + s / 2), bmp)
-            x += s + 11 * d
-        }
-        val room = w - (x - l) - 3 * btnW - 16 * d
-        if (room > 20 * d) {
-            val shown = TextUtils.ellipsize(label, android.text.TextPaint(text), room, TextUtils.TruncateAt.END).toString()
-            c.drawText(shown, x, cy - (text.descent() + text.ascent()) / 2, text)
+        if (tabs.isEmpty() || !drawTabs(c, l, t, w, h, tabs, active)) {
+            var x = l + 14 * d + radius * 0.2f
+            if (icon != null) {
+                val s = 22 * d
+                c.drawBitmap(icon, null, RectF(x, cy - s / 2, x + s, cy + s / 2), bmp)
+                x += s + 11 * d
+            }
+            val room = w - (x - l) - 3 * btnW - 16 * d
+            if (room > 20 * d) {
+                val shown = TextUtils.ellipsize(label, android.text.TextPaint(text), room, TextUtils.TruncateAt.END).toString()
+                c.drawText(shown, x, cy - (text.descent() + text.ascent()) / 2, text)
+            }
         }
         val s = 5 * d
         for (i in 0..2) {
@@ -608,6 +654,46 @@ class BarPainter(private val d: Float) {
             }
         }
     }
+
+    /** The title bar as a tab strip: icon, title and a close button per tab. False when there is no room. */
+    private fun drawTabs(c: Canvas, l: Float, t: Float, w: Float, h: Float, tabs: List<GroupTab>, active: Boolean): Boolean {
+        val edges = tabEdges(l, w, tabs.size) ?: return false
+        val cy = t + h / 2
+        for (i in tabs.indices) {
+            val a = edges[i]
+            val b = edges[i + 1]
+            val tab = tabs[i]
+            if (tab.active) {
+                tabBg.color = C.active.toArgb()
+                c.drawRoundRect(a + 2 * d, t + 6 * d, b - 2 * d, t + h - 6 * d, 6 * d, 6 * d, tabBg)
+            }
+            var x = a + 9 * d
+            val s = 16 * d
+            if (b - a > 60 * d) {
+                tab.icon?.let {
+                    c.drawBitmap(it, null, RectF(x, cy - s / 2, x + s, cy + s / 2), bmp)
+                    x += s + 6 * d
+                }
+            }
+            val closeW = 20 * d
+            text.color = (if (tab.active && active) C.text else C.dim).toArgb()
+            val room = b - x - closeW - 8 * d
+            if (room > 12 * d) {
+                val shown = TextUtils.ellipsize(tab.label, android.text.TextPaint(text), room, TextUtils.TruncateAt.END).toString()
+                c.drawText(shown, x, cy - (text.descent() + text.ascent()) / 2, text)
+            }
+            val cx = b - closeW / 2 - 3 * d
+            val q = 3.5f * d
+            glyph.color = (if (tab.active && active) C.text else C.dim).toArgb()
+            c.drawLine(cx - q, cy - q, cx + q, cy + q, glyph)
+            c.drawLine(cx + q, cy - q, cx - q, cy + q, glyph)
+            if (i < tabs.size - 1) {
+                line.color = C.stroke.toArgb()
+                c.drawLine(b, t + 10 * d, b, t + h - 10 * d, line)
+            }
+        }
+        return true
+    }
 }
 
 /**
@@ -620,6 +706,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     class Win(
         val rect: Rect, val label: String, val icon: Bitmap?, val top: Boolean, val plain: Boolean = false,
         val hover: Int = -1, val maximized: Boolean = false, val noTitle: Boolean = false,
+        val tabs: List<GroupTab> = emptyList(),
     )
 
     private val d = ctx.resources.displayMetrics.density
@@ -737,7 +824,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
             c.clipRect(area)
             for (j in i + 1 until wins.size) c.clipOutRect(wins[j].rect)
             f.set(w.rect)
-            if (!w.noTitle) painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top)
+            if (!w.noTitle) painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top, tabs = w.tabs)
             f.inset(d / 2, d / 2)
             // The focused window wears the accent border; the rest stay quiet.
             border.color = (if (w.top) C.accent else C.stroke).toArgb()

@@ -27,6 +27,12 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   icons and titles. Arrows select, `Enter` focuses, `X` or a middle-click closes a window, `Esc` or a
   click on empty space leaves. Thumbnails are captured once when it opens (at most 12 windows) and
   fall back to app icons when the helper is offline.
+- Window groups (tabs): `Super+G` puts the focused window in a group (joining one on the workspace) or
+  takes it out, `Super+Alt+G` moves it out, `Super+Alt+Tab` cycles the tabs and `Super+Alt+1…5` jumps to
+  one. A group takes a single tile and its title bar shows a tab per window (app icon, title and a close
+  button), so several windows behave as one. `Super+Alt+Tab` still opens the overview when the focused
+  window is not grouped. Groups last for the session: they are keyed by window ids, which do not survive
+  a restart.
 - A dock at the bottom of the monitor with the apps button, pinned and running apps. It auto-hides once the
   workspace has a window and comes back from the bottom edge; Settings → Display (or `Super+Shift+D`) switches
   it between auto-hide, always and off.

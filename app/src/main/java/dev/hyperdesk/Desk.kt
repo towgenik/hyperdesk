@@ -14,6 +14,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import android.view.Gravity
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.geometry.Offset
 import kotlin.math.roundToInt
@@ -82,6 +83,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "sticky" -> toggleSticky()
             "scratchpad" -> toggleScratchpad()
             "scratchsend" -> sendToScratchpad()
+            "group" -> focusedTask()?.let { toggleGroup(it) }
+            "ungroup" -> focusedTask()?.let { ungroup(it) }
+            "tab" -> cycleGroupTab(if (a.getOrNull(1) == "back") -1 else 1)
+            "tabn" -> a.getOrNull(1)?.toIntOrNull()?.let(::jumpGroupTab)
             "tiling" -> setTiling(a.getOrNull(1) != "0")
             "open" -> a.getOrNull(1)?.let(::launch)
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
@@ -98,7 +103,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 "HyperDesk",
                 "ws=$workspace/$wsCount tiling=$tilingEnabled order=${wsOrder.mapValues { it.value }} " +
                     "wsOf=$wsOf min=${minimized.keys} wsParked=$wsParked float=$floating scratch=$scratchpadId " +
-                    "focus=${focusedTask()?.id} tasks=${tasks.map { it.id to it.pkg }} top=$topId",
+                    "focus=${focusedTask()?.id} groups=${groupMembers.mapValues { it.value }} gactive=$groupActive ghidden=$groupHidden " +
+                    "tasks=${tasks.map { it.id to it.pkg }} top=$topId",
             )
         }
     }
@@ -226,6 +232,20 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private var layoutPending = false
     private var knownWs: Set<Int> = emptySet()
 
+    // ---- window groups (tabs) ----
+    //
+    // A group is a set of windows on one workspace that share one tile: the active member is on
+    // screen and focused, the others are parked off screen exactly like a window on another
+    // workspace. Groups are session-only: their members are task ids, which do not survive a restart.
+
+    private val groupOf = HashMap<Int, Int>()
+    private val groupMembers = HashMap<Int, MutableList<Int>>()
+    private val groupActive = HashMap<Int, Int>()
+    private val groupHidden = HashSet<Int>()
+    private var nextGroup = 1
+
+    fun isGrouped(id: Int) = id in groupOf
+
     fun workspaceOf(t: Task): Int = wsOf[t.id] ?: 1
 
     fun workspaceHasWindows(ws: Int): Boolean =
@@ -240,10 +260,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         for (t in tasks) if (workspaceOf(t) == workspace) parkWs(t)
         workspace = target
         Prefs.activeWorkspace = target
-        for (t in tasks) if (workspaceOf(t) == target) unparkWs(t)
+        // A group restores as one tile: only its active tab comes back, the rest stay parked.
+        for (t in tasks) if (workspaceOf(t) == target && t.id !in groupHidden) unparkWs(t)
         layoutNow()
         val wanted = wsFocus[target]?.let { id -> tasks.firstOrNull { it.id == id } }
-            ?: tasks.firstOrNull { workspaceOf(it) == target && it.id !in minimized }
+            ?: tasks.firstOrNull { workspaceOf(it) == target && it.id !in minimized && it.id !in groupHidden }
         if (wanted != null) ShellClient.request("focus", wanted.id)
         updateDock()
         updateDesktop()
@@ -255,7 +276,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         for (t in tasks) {
             val here = workspaceOf(t) == workspace
             if (!here && t.id !in wsParked && t.id !in minimized) parkWs(t)
-            else if (here && t.id in wsParked) unparkWs(t)
+            else if (here && t.id in wsParked && t.id !in groupHidden) unparkWs(t)
         }
     }
 
@@ -264,6 +285,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val target = n.coerceIn(1, wsCount)
         val from = workspaceOf(t)
         if (target == from) return
+        forgetGroupMember(t.id)
         wsOrder[from]?.remove(t.id)
         wsOf[t.id] = target
         wsOrder.getOrPut(target) { ArrayList() }.add(t.id)
@@ -291,6 +313,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     /** Omarchy's Super+O: pop a window out, floating and following every workspace. */
     fun toggleSticky(t: Task? = null) {
         val w = t ?: focusedTask() ?: return
+        if (w.id in groupOf) forgetGroupMember(w.id)
         if (w.id in sticky) {
             sticky.remove(w.id)
             toast("Unpinned")
@@ -309,6 +332,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleFloating(t: Task? = null) {
         val w = t ?: focusedTask() ?: return
         if (w.id == scratchpadId) { toast("The scratchpad window stays floating"); return }
+        if (w.id in groupOf) forgetGroupMember(w.id)
         if (w.id in floating) {
             floating.remove(w.id)
             forceTiled.add(w.id)
@@ -382,12 +406,20 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val cur = focusedTask() ?: return
         val other = neighbour(cur, dx, dy) ?: return
         val ids = wsOrder[workspace] ?: return
-        val i = ids.indexOf(cur.id)
-        val j = ids.indexOf(other.id)
+        // Groups occupy the slot of their first window in the order: swap those, not one tab.
+        val i = ids.indexOf(groupAnchor(cur.id))
+        val j = ids.indexOf(groupAnchor(other.id))
         if (i < 0 || j < 0) return
-        ids[i] = other.id
-        ids[j] = cur.id
+        val tmp = ids[i]
+        ids[i] = ids[j]
+        ids[j] = tmp
         layoutNow()
+    }
+
+    private fun groupAnchor(id: Int): Int {
+        val g = groupOf[id] ?: return id
+        val ids = wsOrder[workspace] ?: return id
+        return groupMembers[g].orEmpty().firstOrNull { it in ids } ?: id
     }
 
     /** The closest window in a direction, measured from window centres. */
@@ -395,7 +427,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val cx = from.bounds.centerX().toLong()
         val cy = from.bounds.centerY().toLong()
         return tasks.asSequence()
-            .filter { it.id != from.id && it.visible && it.id !in minimized && workspaceOf(it) == workspace }
+            .filter { it.id != from.id && it.visible && it.id !in minimized && it.id !in groupHidden && workspaceOf(it) == workspace }
             .map { t ->
                 val x = t.bounds.centerX().toLong() - cx
                 val y = t.bounds.centerY().toLong() - cy
@@ -470,8 +502,22 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val kind = LayoutKind.of(Prefs.wsLayout(workspace))
         if (kind == LayoutKind.Floating) return emptyList()
         val ids = wsOrder[workspace] ?: return emptyList()
-        val list = ids.mapNotNull { id -> tasks.firstOrNull { it.id == id } }
-            .filter { it.id !in minimized && it.id !in floating && it.id != scratchpadId && it.visible && it.id != fullscreenId }
+        // One tile per group, in the slot of its first window: only the active tab takes part,
+        // the other tabs are parked. The rest of the order is the plain window order.
+        val list = ArrayList<Task>()
+        val groups = HashSet<Int>()
+        for (id in ids) {
+            val t = tasks.firstOrNull { it.id == id } ?: continue
+            val g = groupOf[t.id]
+            if (g != null) {
+                if (!groups.add(g)) continue
+                val active = groupActive[g]?.let { mid -> tasks.firstOrNull { it.id == mid } } ?: continue
+                if (active.id in minimized || active.id in floating || !active.visible || active.id == fullscreenId || active.id == scratchpadId) continue
+                list.add(active)
+            } else if (t.id !in minimized && t.id !in floating && t.visible && t.id != fullscreenId && t.id != scratchpadId) {
+                list.add(t)
+            }
+        }
         if (list.isEmpty()) return emptyList()
         val frames = LayoutEngine.layout(
             kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
@@ -481,7 +527,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         return list.mapIndexedNotNull { i, t ->
             frames.getOrNull(i)?.let { f ->
                 // Tiled windows have no title bar (Decor knows), so the app gets the whole tile.
-                t to Rect(f.left, f.top, f.right, f.bottom)
+                // A group's tab strip lives in that title bar: the app starts below it.
+                val top = if (isGrouped(t.id)) f.top + decor.barH else f.top
+                t to Rect(f.left, top, f.right, f.bottom)
             }
         }
     }
@@ -491,7 +539,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val ids = wsOrder[workspace] ?: return
         for (id in ids) {
             val t = tasks.firstOrNull { it.id == id } ?: continue
-            if (t.resizeable || id in floating || id in forceTiled || id in minimized || id in wsParked) continue
+            if (t.resizeable || id in floating || id in forceTiled || id in groupOf || id in minimized || id in wsParked) continue
             floating.add(id)
             savedFloat[id] = Rect(t.bounds)
             if (warnedFloat.add(id)) toast("${Apps.get(ctx, t.pkg)?.label ?: t.pkg} can't be resized: kept floating")
@@ -503,9 +551,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** True when the layout owns this window's rectangle, so Decor draws no title bar for it. */
     fun isTiled(id: Int): Boolean =
-        tilingEnabled && id != scratchpadId && id !in floating && id !in minimized && id !in wsParked &&
+        tilingEnabled && id != scratchpadId && id !in floating && id !in groupOf && id !in minimized && id !in wsParked &&
             LayoutKind.of(Prefs.wsLayout(workspace)) != LayoutKind.Floating &&
             wsOrder[workspace]?.contains(id) == true
+
+    /** True when a group's tile is owned by the layout, so its tab strip is not a drag handle. */
+    fun groupInLayout(id: Int): Boolean =
+        id in groupOf && tilingEnabled && LayoutKind.of(Prefs.wsLayout(workspace)) != LayoutKind.Floating
 
     private fun parkWs(t: Task) {
         // The scratchpad window is at home on every workspace.
@@ -524,6 +576,164 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (t.id in minimized) return
         ShellClient.request("resize", t.id, *rectArgs(if (t.id in floating) fit(r) else r))
     }
+
+    // ---- groups: the tab strip's model ----
+
+    /** The tabs of [id]'s group for its title bar, in tab order; empty when it is not grouped. */
+    fun groupTabs(id: Int): List<GroupTab> {
+        val g = groupOf[id] ?: return emptyList()
+        val active = groupActive[g] ?: return emptyList()
+        return groupMembers[g].orEmpty().mapNotNull { mid ->
+            val t = tasks.firstOrNull { it.id == mid } ?: return@mapNotNull null
+            val app = Apps.get(ctx, t.pkg)
+            GroupTab(mid, app?.label ?: t.pkg, app?.icon?.asAndroidBitmap(), mid == active)
+        }
+    }
+
+    /** Super+G: put the focused window in a group (joining one on this workspace), or toggle it out. */
+    fun toggleGroup(t: Task? = null) {
+        val w = t ?: focusedTask() ?: return
+        if (w.id in sticky) { toast("Unpin the window first"); return }
+        if (fullscreenId != -1) exitFullscreen()
+        val g = groupOf[w.id]
+        if (g != null) {
+            if (groupMembers[g].orEmpty().size <= 1) {
+                dissolveGroup(g)
+                toast("Ungrouped")
+            } else {
+                forgetGroupMember(w.id)
+                toast("Left the group")
+            }
+            return
+        }
+        // Join the first group in this workspace's tile order, whatever tab of it is showing.
+        val host = wsOrder[workspaceOf(w)].orEmpty().asSequence()
+            .filter { it != w.id }
+            .mapNotNull { groupOf[it] }
+            .firstOrNull()
+        val key = host ?: nextGroup++
+        groupMembers.getOrPut(key) { ArrayList() }.add(w.id)
+        groupOf[w.id] = key
+        floating.remove(w.id)
+        forceTiled.add(w.id)
+        groupActive[key] = w.id
+        syncGroupVisibility(key)
+        layoutNow()
+        svc.scheduleRefresh(60)
+        toast(if (host == null) "New group" else "Joined the group")
+    }
+
+    /** Super+Alt+G: take the focused window out of its group. */
+    fun ungroup(t: Task? = null) {
+        val w = t ?: focusedTask() ?: return
+        if (groupOf[w.id] == null) return
+        forgetGroupMember(w.id)
+        toast("Moved out of the group")
+    }
+
+    /** Super+Alt+Tab: the next tab of the focused window's group. */
+    fun cycleGroupTab(dir: Int = 1, t: Task? = null) {
+        val w = t ?: focusedTask() ?: return
+        val g = groupOf[w.id] ?: return
+        val members = groupMembers[g].orEmpty()
+        if (members.size <= 1) return
+        val i = members.indexOf(groupActive[g]).let { if (it < 0) 0 else it }
+        setGroupActive(g, members[(i + dir).mod(members.size)])
+    }
+
+    /** Super+Alt+1…5: the nth tab of the focused window's group. */
+    fun jumpGroupTab(n: Int) {
+        val w = focusedTask() ?: return
+        val g = groupOf[w.id] ?: return
+        groupMembers[g]?.getOrNull(n - 1)?.let { setGroupActive(g, it) }
+    }
+
+    /** A tab was clicked: show and focus that member. */
+    fun activateTab(id: Int) {
+        groupOf[id]?.let { setGroupActive(it, id) }
+    }
+
+    private fun setGroupActive(g: Int, id: Int) {
+        groupActive[g] = id
+        syncGroupVisibility(g)
+        val t = tasks.firstOrNull { it.id == id } ?: return
+        if (workspaceOf(t) == workspace && id !in minimized) ShellClient.request("focus", id)
+        layoutNow()
+        svc.scheduleRefresh(60)
+    }
+
+    /** Show the active tab of [g] and park the rest; only for a group on the current workspace. */
+    private fun syncGroupVisibility(g: Int) {
+        val active = groupActive[g] ?: return
+        val at = tasks.firstOrNull { it.id == active } ?: return
+        if (workspaceOf(at) != workspace) return
+        for (mid in groupMembers[g].orEmpty()) {
+            val m = tasks.firstOrNull { it.id == mid } ?: continue
+            if (mid == active) showInGroup(m) else hideInGroup(m)
+        }
+    }
+
+    /** Hide a tab behind the active one, the same way a workspace parks its windows. */
+    private fun hideInGroup(t: Task) {
+        if (!groupHidden.add(t.id)) return
+        // A minimized tab is already off screen: parking it would save its off-screen bounds.
+        if (t.id !in minimized && t.id !in wsParked) parkWs(t)
+    }
+
+    private fun showInGroup(t: Task) {
+        if (!groupHidden.remove(t.id)) return
+        if (t.id !in minimized && t.id in wsParked) unparkWs(t)
+    }
+
+    /** Drop [id] from its group; the next tab takes over when it was the shown one. */
+    private fun forgetGroupMember(id: Int) {
+        val g = groupOf.remove(id) ?: return
+        groupHidden.remove(id)
+        val members = groupMembers[g] ?: return
+        members.remove(id)
+        if (members.isEmpty()) {
+            groupMembers.remove(g)
+            groupActive.remove(g)
+            return
+        }
+        if (groupActive[g] == id) {
+            groupActive[g] = members.first()
+            syncGroupVisibility(g)
+        }
+        if (members.size == 1) dissolveGroup(g) else layoutNow()
+        svc.scheduleRefresh(60)
+    }
+
+    /** A group of one is no group: show the remaining window and forget it. */
+    private fun dissolveGroup(g: Int) {
+        val members = groupMembers.remove(g) ?: return
+        groupActive.remove(g)
+        for (mid in members) {
+            groupOf.remove(mid)
+            tasks.firstOrNull { it.id == mid }?.let(::showInGroup)
+        }
+        layoutNow()
+        svc.scheduleRefresh(60)
+    }
+
+    /** Forget tabs whose windows are gone, and keep every group's active tab valid. */
+    private fun syncGroups() {
+        val ids = tasks.map { it.id }.toSet()
+        groupHidden.retainAll(ids)
+        groupOf.keys.retainAll(ids)
+        val it = groupMembers.entries.iterator()
+        while (it.hasNext()) {
+            val (g, members) = it.next()
+            members.retainAll(ids)
+            if (members.isEmpty()) {
+                it.remove()
+                groupActive.remove(g)
+            } else if (groupActive[g] !in members) {
+                groupActive[g] = members.first()
+            }
+        }
+    }
+
     /** Minimized windows are parked below the screen edge; this remembers where they came from. */
     private val minimized = HashMap<Int, Rect>()
     private val normalized = HashSet<Int>()
@@ -835,6 +1045,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Minimize", "Super+M") { focusedTask()?.let { minimize(it) } },
         MenuRow("Float / tile", "Super+T") { toggleFloating() },
         MenuRow("Pop out (all workspaces)", "Super+O") { toggleSticky() },
+        MenuRow("Group / ungroup", "Super+G") { toggleGroup() },
+        MenuRow("Move out of group", "Super+Alt+G") { ungroup() },
+        MenuRow("Next group tab", "Super+Alt+Tab") { cycleGroupTab() },
         MenuRow("Full screen", "Super+F") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
         MenuRow("Overview", "Super+Alt+Tab") { toggleOverview() },
         MenuRow("Layouts", header = true),
@@ -892,7 +1105,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun switchNext(reverse: Boolean) {
         if (switcher.isEmpty()) {
-            val list = tasks.sortedBy { zOrder.indexOf(it.id) }
+            val list = tasks.filter { it.id !in groupHidden }.sortedBy { zOrder.indexOf(it.id) }
             if (list.isEmpty()) return
             switcher = list
             loadPreviews(list)
@@ -954,7 +1167,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     /** The windows the overview offers: this workspace's, sticky ones and the scratchpad included, in tile order. */
     private fun overviewTasks(): List<Task> {
         val order = wsOrder[workspace] ?: emptyList()
-        return tasks.filter { workspaceOf(it) == workspace || it.id in sticky || it.id == scratchpadId }
+        return tasks.filter { (workspaceOf(it) == workspace || it.id in sticky || it.id == scratchpadId) && it.id !in groupHidden }
             .sortedBy { order.indexOf(it.id).let { i -> if (i < 0) Int.MAX_VALUE else i } }
     }
 
@@ -1461,6 +1674,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.STICKY -> toggleSticky()
             Keymap.SCRATCHPAD -> toggleScratchpad()
             Keymap.SCRATCHPAD_SEND -> sendToScratchpad()
+            Keymap.GROUP -> toggleGroup(t)
+            Keymap.GROUP_OUT -> ungroup(t)
+            // Super+Alt+Tab is both the group cycle and the overview: the group wins when one is focused.
+            Keymap.GROUP_CYCLE -> if (t != null && isGrouped(t.id)) cycleGroupTab(t = t) else toggleOverview()
+            Keymap.GROUP_TAB -> jumpGroupTab(b.arg)
             Keymap.TOGGLE_GAPS -> toggleGaps()
             Keymap.FULLSCREEN_DESK -> toggleFullscreenDesk()
         }
@@ -1928,6 +2146,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         items += MenuItem(if (isMaximized(t.bounds)) "Restore size" else "Maximize") { toggleMaximize(t) }
         items += MenuItem("Full screen") { toggleFullscreen(t) }
         items += MenuItem("Minimize") { minimize(t) }
+        if (groupOf[t.id] != null) {
+            items += MenuItem("Move out of group") { ungroup(t) }
+            items += MenuItem("Next tab") { cycleGroupTab(t = t) }
+        } else {
+            items += MenuItem("Group with tabs") { toggleGroup(t) }
+        }
         if (tilingEnabled) {
             items += MenuItem(if (t.id in floating) "Tile window" else "Float window") { toggleFloating(t) }
             items += MenuItem("Move to next workspace") {
@@ -1996,7 +2220,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 fresh.retainAll(ids)
                 known = ids
                 // getTasks returns top-most first: the first visible, non-minimized window is the active one.
-                topId = mine.firstOrNull { it.visible && it.id !in minimized && it.bounds.left < screen.width() }?.id ?: topId.takeIf { id -> id in ids } ?: -1
+                topId = mine.firstOrNull {
+                    it.visible && it.id !in minimized && it.id !in groupHidden && it.bounds.left < screen.width()
+                }?.id ?: topId.takeIf { id -> id in ids } ?: -1
                 zOrder = mine.map { it.id }
                 if (fullscreenId != -1) {
                     val settled = android.os.SystemClock.uptimeMillis() - fullscreenSince > 1500
@@ -2005,8 +2231,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 tasks = mine.sortedBy { order.indexOf(it.id) }
                 // Workspace membership first, so adoption can target the window's tile.
                 syncWorkspaces()
+                syncGroups()
                 tasks.forEach(::adopt)
                 settleWorkspaces()
+                for (g in groupMembers.keys.toList()) syncGroupVisibility(g)
             }
             decor.update(
                 tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }
@@ -2023,7 +2251,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
      * on the monitor is moved into plain multi-window mode, where it is exactly the rectangle we set.
      */
     private fun adopt(t: Task) {
-        if (t.id in minimized) return
+        // Hidden tabs stay parked until they are the active one.
+        if (t.id in minimized || t.id in groupHidden) return
         // First sighting (or not yet in window mode): window mode, a sane rectangle, and kept above the home screen.
         if (t.mode != MODE_WINDOW || t.id !in onTop) {
             normalized.remove(t.id)
@@ -2204,6 +2433,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun activate(t: Task) {
         if (workspaceOf(t) != workspace) switchWorkspace(workspaceOf(t))
+        // A tab clicked in the taskbar, dock or overview becomes its group's shown tab.
+        groupOf[t.id]?.let { g -> groupActive[g] = t.id; syncGroupVisibility(g) }
         wsParked.remove(t.id)
         savedWs.remove(t.id)
         minimized.remove(t.id)?.let { ShellClient.request("resize", t.id, *rectArgs(fit(it))) }
@@ -2220,7 +2451,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             minimized[t.id] = Rect(b)
             val y = screen.height() + dp(200)
             ShellClient.request("resize", t.id, b.left, y, b.right, y + b.height())
-            tasks.firstOrNull { it.id != t.id && it.id !in minimized && it.visible }?.let { ShellClient.request("focus", it.id) }
+            tasks.firstOrNull { it.id != t.id && it.id !in minimized && it.id !in groupHidden && it.visible }?.let { ShellClient.request("focus", it.id) }
             svc.scheduleRefresh(60)
             requestLayout()
         }
@@ -2229,6 +2460,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun close(t: Task) {
         decor.vanish(t, null) {
             ShellClient.request("close", t.id)
+            forgetGroupMember(t.id)
             svc.scheduleRefresh(80)
         }
     }
@@ -2261,8 +2493,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun showDesktop() {
-        val open = tasks.filter { it.id !in minimized }
-        if (open.isEmpty()) tasks.forEach(::activate) else open.forEach(::minimize)
+        val open = tasks.filter { it.id !in minimized && it.id !in groupHidden }
+        if (open.isEmpty()) tasks.filter { it.id !in groupHidden }.forEach(::activate) else open.forEach(::minimize)
     }
 
     fun back() = ShellClient.request("sh", "input -d $id keyevent BACK")
