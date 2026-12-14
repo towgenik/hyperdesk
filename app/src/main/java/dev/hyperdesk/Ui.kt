@@ -771,6 +771,56 @@ private fun NotifRow(desk: Desk, n: Notif, modifier: Modifier = Modifier, big: B
     }
 }
 
+// ---------------------------------------------------------------- call banner
+
+/** Incoming-call banner at the top of the monitor, with the notification's own answer/decline buttons. */
+@Composable
+fun CallBannerContent(desk: Desk) {
+    val n = desk.callNotif ?: return
+    val app = Apps.get(desk.ctx, n.pkg)
+    val shape = RoundedCornerShape(16.dp)
+    key(n.key) {
+        Appear(TransformOrigin(0.5f, 0f)) {
+            Row(
+                Modifier.width(440.dp).clip(shape).background(C.surface).border(1.dp, C.stroke, shape)
+                    .then(if (n.actions.isEmpty()) Modifier.mouseClick { desk.openCall(n) } else Modifier)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (app != null) Image(app.icon, null, Modifier.size(36.dp)) else Glyph(Icon.Phone, C.accent, 22.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Label(n.title.ifEmpty { app?.label ?: n.pkg }, 14.sp, C.text, FontWeight.Medium)
+                    if (n.text.isNotEmpty()) Label(n.text, 12.sp, C.dim, maxLines = 2)
+                }
+                if (n.actions.isNotEmpty()) {
+                    Spacer(Modifier.width(12.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        n.actions.forEach { a -> CallAction(a) { desk.callAction(a) } }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** One of the call notification's actions: answer reads as the accent, decline and hang up as danger. */
+@Composable
+private fun CallAction(action: Notif.Action, onClick: () -> Unit) {
+    val src = remember { MutableInteractionSource() }
+    val hovered by src.collectIsHoveredAsState()
+    val t = action.title.lowercase()
+    val fg = when {
+        t.contains("answer") || t.contains("accept") -> C.accent
+        t.contains("decline") || t.contains("reject") || t.contains("end") || t.contains("hang") -> C.danger
+        else -> C.text
+    }
+    Box(
+        Modifier.clip(RoundedCornerShape(10.dp)).background(if (hovered) C.active else C.field)
+            .hoverable(src).mouseClick(onClick = onClick).padding(horizontal = 12.dp, vertical = 8.dp),
+    ) { Label(action.title, 12.sp, fg, FontWeight.Medium) }
+}
+
 // ---------------------------------------------------------------- quick settings
 
 @Composable

@@ -12,7 +12,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-class Notif(val key: String, val pkg: String, val title: String, val text: String, val time: Long, val intent: PendingIntent?)
+class Notif(
+    val key: String, val pkg: String, val title: String, val text: String, val time: Long, val intent: PendingIntent?,
+    val actions: List<Action> = emptyList(),
+) {
+    class Action(val title: String, val intent: PendingIntent)
+}
 
 /** The phone's notifications, mirrored for the monitor: a toast when one arrives and a list in quick settings. */
 object Notifs {
@@ -36,9 +41,9 @@ object Notifs {
         list = emptyList()
     }
 
-    /** Opens what the notification points at, on the given display. Returns false if it could not. */
-    fun open(ctx: Context, n: Notif, displayId: Int): Boolean {
-        val pi = n.intent ?: return false
+    /** Runs a notification's own PendingIntent on the given display. Returns false if it could not. */
+    fun send(ctx: Context, pi: PendingIntent?, displayId: Int): Boolean {
+        if (pi == null) return false
         return try {
             val opts = ActivityOptions.makeBasic()
             opts.launchDisplayId = displayId
@@ -51,6 +56,9 @@ object Notifs {
             false
         }
     }
+
+    /** Opens what the notification points at, on the given display. Returns false if it could not. */
+    fun open(ctx: Context, n: Notif, displayId: Int): Boolean = send(ctx, n.intent, displayId)
 }
 
 class NotifService : NotificationListenerService() {
@@ -58,29 +66,65 @@ class NotifService : NotificationListenerService() {
         @Volatile var instance: NotifService? = null
     }
 
-    private fun convert(sbn: StatusBarNotification): Notif? {
+    /**
+     * A call notification: the telecom app's ringing or active call, which stays ongoing for the whole call.
+     * The category is the reliable signal; some dialers leave it out, so ongoing dialer notifications count too.
+     */
+    private fun isCall(sbn: StatusBarNotification): Boolean {
+        val n = sbn.notification ?: return false
+        if (n.category == Notification.CATEGORY_CALL) return true
+        if (n.category == Notification.CATEGORY_MISSED_CALL) return false
+        val p = sbn.packageName
+        val dialer = p.contains("dialer") || p.contains("incall") || p.contains("telecom")
+        return dialer && (sbn.isOngoing || n.fullScreenIntent != null)
+    }
+
+    private fun convert(sbn: StatusBarNotification, call: Boolean = false): Notif? {
         val n = sbn.notification ?: return null
-        if (sbn.isOngoing || sbn.packageName == packageName) return null
+        if (sbn.packageName == packageName) return null
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
+        // A ringing call is ongoing: the call banner takes it even though the notification list leaves it out.
+        if (sbn.isOngoing && !call) return null
         val title = n.extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
         val text = n.extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
         if (title.isEmpty() && text.isEmpty()) return null
-        return Notif(sbn.key, sbn.packageName, title, text, sbn.postTime, n.contentIntent)
+        val actions = if (call) {
+            n.actions?.mapNotNull { a ->
+                val label = a.title?.toString()?.trim().orEmpty()
+                val pi = a.actionIntent
+                if (label.isEmpty() || pi == null) null else Notif.Action(label, pi)
+            }.orEmpty()
+        } else {
+            emptyList()
+        }
+        return Notif(sbn.key, sbn.packageName, title, text, sbn.postTime, n.contentIntent, actions)
     }
 
     override fun onListenerConnected() {
         instance = this
-        try { Notifs.replace(activeNotifications.mapNotNull(::convert)) } catch (_: Exception) {}
+        try {
+            val active = activeNotifications
+            Notifs.replace(active.mapNotNull { convert(it) })
+            val desk = DeskService.instance?.desk
+            val newest = active.filter { isCall(it) }.maxByOrNull { it.postTime }
+            if (newest != null) convert(newest, call = true)?.let { desk?.showCall(it) } else desk?.hideCall()
+        } catch (_: Exception) {}
     }
 
     override fun onListenerDisconnected() { instance = null }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
+        val desk = DeskService.instance?.desk
+        // Calls first: they may be ongoing, which the notification list below leaves out.
+        if (isCall(sbn)) convert(sbn, call = true)?.let { desk?.showCall(it) } else desk?.hideCall(sbn.key)
         val n = convert(sbn) ?: return
         val known = Notifs.list.any { it.key == n.key && it.title == n.title && it.text == n.text }
         Notifs.put(n)
-        if (!known) DeskService.instance?.desk?.showNotification(n)
+        if (!known) desk?.showNotification(n)
     }
 
-    override fun onNotificationRemoved(sbn: StatusBarNotification) = Notifs.drop(sbn.key)
+    override fun onNotificationRemoved(sbn: StatusBarNotification) {
+        Notifs.drop(sbn.key)
+        DeskService.instance?.desk?.hideCall(sbn.key)
+    }
 }

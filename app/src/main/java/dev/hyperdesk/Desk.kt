@@ -589,6 +589,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         switchCancel()
         toastWin.hide()
         notifWin.hide()
+        callWin.hide()
+        callNotif = null
         fsEdge.hide()
         fsPill.hide()
         fullscreenId = -1
@@ -1013,6 +1015,40 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     // ---- quick settings, toast, tooltip ----
 
     // ---- notifications ----
+
+    // An incoming call: a banner at the top of the monitor until its notification goes away.
+    var callNotif by mutableStateOf<Notif?>(null)
+        private set
+    private val callWin = OverlayWindow(this, focusable = false) { CallBannerContent(this) }
+
+    fun showCall(n: Notif) {
+        if (!Prefs.notifications) return
+        ui.post {
+            callNotif = n
+            callWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, barH + dp(12))
+        }
+    }
+
+    /** Takes the banner down, unless [key] names a different call than the one on screen (the newest wins). */
+    fun hideCall(key: String? = null) {
+        if (key != null && callNotif?.key != key) return
+        ui.post {
+            if (key != null && callNotif?.key != key) return@post
+            callWin.hide()
+            callNotif = null
+        }
+    }
+
+    fun callAction(a: Notif.Action) {
+        if (!Notifs.send(svc, a.intent, id)) toast("The call app did not answer")
+    }
+
+    /** A banner without actions opens the call app itself, without cancelling the call notification. */
+    fun openCall(n: Notif) {
+        hideCall(n.key)
+        if (!Notifs.open(svc, n, id)) launch(n.pkg)
+        svc.scheduleRefresh(200)
+    }
 
     fun showNotification(n: Notif) {
         if (!Prefs.notifications) return
