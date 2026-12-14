@@ -10,6 +10,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ### Added
 - A colour picker: `Super+Print` freezes the monitor and magnifies the pixel under the pointer with its
   hex value; a click copies `#RRGGBB` to the clipboard and closes it. Esc or a right-click cancels.
+- Windows can move between the monitor and the phone screen: "Move to phone screen" in a window's
+  menu and in the dock/taskbar app menu, `Super+P` for the focused window, and `Super+Shift+P` (or
+  "Bring a window from the phone") lists the phone's app windows and pulls the chosen one back. A
+  window sent away leaves the monitor's model at once (no ghost taskbar entry, workspace or group
+  state), and a pulled one is adopted like a new window. An offline helper only shows a toast.
 - Universal clipboard shortcuts: `Super+A/C/X/V` send select all, copy, cut and paste to the focused app
   through the helper. `Super+Ctrl+V` opens a clipboard history panel with the last 20 text entries: click
   or `Enter` pastes one, right-click or × removes it, Clear all empties the list. While the panel is open it

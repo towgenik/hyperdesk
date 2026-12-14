@@ -1013,6 +1013,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         appsWin.hide()
         menuOpen = false
         appsOpen = false
+        phonePicker = false
+        phoneTasks = emptyList()
     }
 
     // Menu state lives here, not in the Compose overlay: keys can arrive on another display,
@@ -1050,7 +1052,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     /** The Omarchy-style menu: sections of actions, all reachable without a mouse. */
-    fun menuEntries(): List<MenuRow> = listOf(
+    fun menuEntries(): List<MenuRow> = if (phonePicker) phoneRows() else listOf(
         MenuRow("Apps", header = true),
         MenuRow("All apps", "Super+Alt+Space") { toggleApps() },
         MenuRow("Windows", header = true),
@@ -1063,6 +1065,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Next group tab", "Super+Alt+Tab") { cycleGroupTab() },
         MenuRow("Full screen", "Super+F") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
         MenuRow("Overview", "Super+Alt+Tab") { toggleOverview() },
+        MenuRow("Send window to the phone", "Super+P") { focusedTask()?.let(::moveToPhone) },
+        MenuRow("Bring a window from the phone", "Super+Shift+P") { openPhonePicker() },
         MenuRow("Layouts", header = true),
         MenuRow("Next layout", "Super+L") { cycleLayout() },
         MenuRow("Previous layout", "Super+Alt+L") { cycleLayout(back = true) },
@@ -1609,6 +1613,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 toast(if (tilingEnabled) "Tiling on" else "Tiling off")
             },
             MenuItem("HyperDesk settings") { openSettings() },
+            MenuItem("Bring a window from the phone") { openPhonePicker() },
         ))
     }
 
@@ -1754,6 +1759,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             // Super+Alt+Tab is both the group cycle and the overview: the group wins when one is focused.
             Keymap.GROUP_CYCLE -> if (t != null && isGrouped(t.id)) cycleGroupTab(t = t) else toggleOverview()
             Keymap.GROUP_TAB -> jumpGroupTab(b.arg)
+            Keymap.PHONE_SEND -> t?.let(::moveToPhone)
+            Keymap.PHONE_PULL -> openPhonePicker()
             Keymap.TOGGLE_GAPS -> toggleGaps()
             Keymap.FULLSCREEN_DESK -> toggleFullscreenDesk()
         }
@@ -2310,6 +2317,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             items += MenuItem(if (isMinimized(t)) "Show" else "Minimize") { if (isMinimized(t)) activate(t) else minimize(t) }
             items += MenuItem("New window") { newWindow(e.pkg) }
             items += MenuItem("Move to phone screen") { moveToPhone(t) }
+            items += MenuItem("Bring from phone") { openPhonePicker() }
         } else if (t == null) {
             items += MenuItem("Open") { launch(e.pkg) }
         }
@@ -2338,6 +2346,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
         items += MenuItem("New window") { newWindow(t.pkg) }
         items += MenuItem("Move to phone screen") { moveToPhone(t) }
+        items += MenuItem("Bring from phone") { openPhonePicker() }
         items += MenuItem("Close", danger = true) { close(t) }
         popupAt(x, y, items)
     }
@@ -2375,7 +2384,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 tasks = emptyList()
                 fallbackPkgs = accessibilityPackages()
             } else {
-                val mine = list.filter { it.pkg.isNotEmpty() && !isHome(it.pkg) }
+                val mine = list.filter { it.pkg.isNotEmpty() && !isHome(it.pkg) && !transiting(it.id) }
                 val ids = mine.map { it.id }.toSet()
                 order.retainAll(ids)
                 mine.forEach { if (it.id !in order) order.add(it.id) }
@@ -2394,6 +2403,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 attempts.keys.retainAll(ids)
                 restore.keys.retainAll(ids)
                 onTop.retainAll(ids)
+                raiseAgain.retainAll(ids)
+                wsFocus.values.removeAll { it !in ids }
                 known?.let { k -> fresh.addAll(ids - k) }
                 fresh.retainAll(ids)
                 known = ids
@@ -2413,6 +2424,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 tasks.forEach(::adopt)
                 settleWorkspaces()
                 for (g in groupMembers.keys.toList()) syncGroupVisibility(g)
+                if (pullTarget != -1) tasks.firstOrNull { it.id == pullTarget }?.let { t -> pullTarget = -1; activate(t) }
             }
             decor.update(
                 tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }
@@ -2665,9 +2677,94 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun restoreSize(t: Task) = place(t, restore.remove(t.id) ?: Prefs.bounds(t.pkg) ?: defaultBounds())
 
+    // ---- the phone screen ----
+    //
+    // The phone's display is not a workspace: a window sent there leaves this desk's model, and one
+    // pulled back is adopted like a new window. The picker is the menu itself, so it works from keys.
+
+    /** Phone windows listed by the bring-back picker. */
+    private var phoneTasks by mutableStateOf(listOf<Task>())
+    private var phonePicker by mutableStateOf(false)
+    /** A task just pulled back: focus it once it appears on this display. */
+    private var pullTarget = -1
+    /** Tasks on their way to the phone, hidden from the monitor's list until the helper settles. */
+    private val inTransit = HashMap<Int, Long>()
+
+    private fun transiting(id: Int): Boolean {
+        val at = inTransit[id] ?: return false
+        if (android.os.SystemClock.uptimeMillis() - at > 3000) { inTransit.remove(id); return false }
+        return true
+    }
+
+    private fun phoneLabel(t: Task): String = Apps.get(ctx, t.pkg)?.label ?: t.pkg
+
+    /** List the phone's app windows in the menu and bring the chosen one back. */
+    fun openPhonePicker() {
+        if (!helper) { toast("The window helper is offline"); return }
+        ShellClient.tasks(Display.DEFAULT_DISPLAY) { list ->
+            if (list == null) { toast("The window helper is offline"); return@tasks }
+            val usable = list.filter { it.pkg.isNotEmpty() && !isHome(it.pkg) && it.pkg != ctx.packageName }
+            if (usable.isEmpty()) { toast("No app windows on the phone"); return@tasks }
+            // After showMenu(): it starts by hiding every menu, which clears the picker.
+            showMenu()
+            phoneTasks = usable
+            phonePicker = true
+            menuIndex = menuSelectable().firstOrNull() ?: 0
+        }
+    }
+
+    private fun phoneRows(): List<MenuRow> {
+        val counts = phoneTasks.groupingBy { it.pkg }.eachCount()
+        val seen = HashMap<String, Int>()
+        val rows = ArrayList<MenuRow>()
+        rows += MenuRow("Phone windows", header = true)
+        for (t in phoneTasks) {
+            val app = phoneLabel(t)
+            val n = (seen[t.pkg] ?: 0) + 1
+            seen[t.pkg] = n
+            rows += MenuRow("Bring ${if ((counts[t.pkg] ?: 1) > 1) "$app $n" else app} to the monitor") { bringToMonitor(t) }
+        }
+        return rows
+    }
+
+    fun bringToMonitor(t: Task) {
+        hideMenu()
+        if (!helper) { toast("The window helper is offline"); return }
+        pullTarget = t.id
+        ui.postDelayed({ if (pullTarget == t.id) pullTarget = -1 }, 6000)
+        ShellClient.request("move", t.id, id) { r ->
+            if (r == null) {
+                pullTarget = -1
+                toast("Could not bring the window back")
+            } else {
+                toast("${phoneLabel(t)} is back on the monitor")
+                svc.scheduleRefresh(250)
+            }
+        }
+    }
+
     fun moveToPhone(t: Task) {
-        ShellClient.request("move", t.id, 0)
-        svc.scheduleRefresh(400)
+        if (!helper) { toast("The window helper is offline"); return }
+        if (t.id == fullscreenId) exitFullscreen()
+        if (t.id == scratchpadId) scratchpadId = -1
+        forgetGroupMember(t.id)
+        // A parked window sits below the screen: put it back first, or it lands off screen on the
+        // phone too. The helper runs these in order, before the move.
+        minimized.remove(t.id)?.let { r -> ShellClient.request("resize", t.id, *rectArgs(r)) }
+        if (wsParked.remove(t.id)) savedWs.remove(t.id)?.let { r -> ShellClient.request("resize", t.id, *rectArgs(r)) }
+        inTransit[t.id] = android.os.SystemClock.uptimeMillis()
+        ShellClient.request("move", t.id, Display.DEFAULT_DISPLAY) { r ->
+            if (r == null) {
+                inTransit.remove(t.id)
+                toast("Could not move the window to the phone")
+                svc.scheduleRefresh(80)
+            } else {
+                // The task leaves the monitor's list: keep it out of the model until the system settles.
+                ui.postDelayed({ inTransit.remove(t.id) }, 3000)
+                toast("Sent to the phone screen")
+                svc.scheduleRefresh(150)
+            }
+        }
     }
 
     fun showDesktop() {

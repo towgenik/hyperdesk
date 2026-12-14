@@ -86,6 +86,8 @@ also revoke it under *Wireless debugging → Paired devices*.
 | Meta+↑ / ↓ | Maximize or restore / minimize |
 | Meta+F or F11 | Full screen |
 | Meta+D | Show the desktop |
+| Meta+P | Send the window to the phone screen |
+| Meta+Shift+P | Bring a window back from the phone |
 | Meta+S | Scratchpad |
 | Meta+Alt+S | Send the window to the scratchpad |
 | Meta+A / C / X / V | Select all / copy / cut / paste in the app |

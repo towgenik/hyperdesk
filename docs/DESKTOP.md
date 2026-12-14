@@ -484,7 +484,7 @@ still notify, still play audio. Document this.
 
 Later phase: workspaces are per display; `Meta+Shift+1..9` can move a window to a workspace on another display;
 `Meta+Ctrl+Shift+arrows` moves the focused workspace to the other display. The phone display is never a workspace
-target except for the settings/touchpad.
+target: windows can be sent to it (`Super+P`) and pulled back (`Super+Shift+P`), and the settings/touchpad live there.
 
 ### 11.5 Persistence
 
