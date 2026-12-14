@@ -107,11 +107,26 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         }
         current?.stop()
         desk = null
-        if (target != null) {
-            try {
-                desk = Desk(this, target, captureId = monitor?.displayId ?: target.displayId).also { it.start() }
-            } catch (e: Exception) {
-                android.util.Log.e("HyperDesk", "failed to start desk", e)
+        if (target != null) startDesk(target, monitor)
+    }
+
+    /**
+     * Start the desk on [target]. onDisplayAdded can fire before the new display's window context has a
+     * usable overlay token (BadTokenException from WindowManager.addView), so a failed start is retried a
+     * few times instead of leaving the display without a desk.
+     */
+    private fun startDesk(target: Display, monitor: Display?, attempt: Int = 0) {
+        val d = Desk(this, target, captureId = monitor?.displayId ?: target.displayId)
+        try {
+            d.start()
+            desk = d
+        } catch (e: Exception) {
+            try { d.stop() } catch (_: Exception) {}
+            android.util.Log.w("HyperDesk", "desk start failed (attempt $attempt)", e)
+            if (attempt < 5 && dm.getDisplay(target.displayId) != null) {
+                handler.postDelayed({
+                    if (desk == null && dm.getDisplay(target.displayId) != null) startDesk(target, monitor, attempt + 1)
+                }, 400L * (attempt + 1))
             }
         }
     }
