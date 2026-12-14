@@ -247,6 +247,7 @@ class MainActivity : ComponentActivity() {
         var tiling by remember(configVersion) { mutableStateOf(Prefs.tiling) }
         var reduceMotion by remember(configVersion) { mutableStateOf(Prefs.reduceMotion) }
         var dockMode by remember(configVersion) { mutableStateOf(Prefs.dockMode) }
+        var barEdge by remember(configVersion) { mutableStateOf(Prefs.barEdge) }
         var scale by remember(configVersion) { mutableStateOf(Prefs.scale) }
         var dockDnd by remember(configVersion) { mutableStateOf(Prefs.dockDnd) }
         var photoVersion by remember { mutableStateOf(0) }
@@ -403,6 +404,25 @@ class MainActivity : ComponentActivity() {
                     Label(
                         "The bar at the bottom of the monitor with the apps button, pinned and running apps. Auto-hide " +
                             "leaves it out while the workspace has windows; the bottom edge brings it back. Super+Shift+D cycles it.",
+                        13.sp, C.dim, maxLines = 4,
+                    )
+                    Label("Bar", 15.sp, C.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (edge in BarEdge.entries) {
+                            Pill(if (edge == BarEdge.TOP) "Top" else "Bottom", accent = barEdge == edge) {
+                                barEdge = edge
+                                Prefs.barEdge = edge
+                                DeskService.instance?.desk?.applyBarEdge(edge)
+                            }
+                        }
+                    }
+                    Pill("Reset bar widget order") {
+                        Prefs.barOrder = ""
+                        DeskService.instance?.desk?.resetBarOrder()
+                    }
+                    Label(
+                        "The bar can sit at the top or the bottom of the monitor and the desktop area follows it. " +
+                            "Drag a widget on the bar to reorder it within its section; reset puts the default order back.",
                         13.sp, C.dim, maxLines = 4,
                     )
                 }

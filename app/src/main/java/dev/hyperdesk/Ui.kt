@@ -102,6 +102,7 @@ import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
@@ -336,19 +337,104 @@ fun TaskbarContent(desk: Desk) {
     }
     Row(Modifier.fillMaxSize().background(bg).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         // Left: the menu and the workspaces. Running apps live in the dock, or here when the dock is off.
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
-            HoverBox(Modifier.size(30.dp, 28.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
-            Spacer(Modifier.width(6.dp))
-            WorkspacePills(desk)
-            if (!desk.dockEnabled) {
-                Spacer(Modifier.width(8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
-                    desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
+        BarSectionRow(desk, BarSection.LEFT, Modifier.weight(1f), Arrangement.spacedBy(6.dp, Alignment.Start))
+        // Centre: the clock, like Omarchy's.
+        BarSectionRow(desk, BarSection.CENTER, arrangement = Arrangement.Center)
+        // Right: the tray - helper state and the quick settings.
+        BarSectionRow(desk, BarSection.RIGHT, Modifier.weight(1f), Arrangement.spacedBy(10.dp, Alignment.End))
+    }
+}
+
+/** Drag state shared by the widgets of one bar section. */
+private class BarDrag {
+    var widget by mutableStateOf<BarWidget?>(null)
+    var from by mutableStateOf(-1)
+    var to by mutableStateOf(-1)
+    var dx by mutableStateOf(0f)
+    val active get() = widget != null
+}
+
+/**
+ * One section of the bar: its widgets in the saved order, each draggable within the section.
+ * While dragging, an accent line marks the side the widget will land on; the order is saved on release.
+ */
+@Composable
+private fun BarSectionRow(
+    desk: Desk, section: BarSection,
+    modifier: Modifier = Modifier,
+    arrangement: Arrangement.Horizontal = Arrangement.Start,
+) {
+    val order = desk.barWidgets(section)
+    val drag = remember { BarDrag() }
+    val centers = remember { HashMap<BarWidget, Float>() }
+    Row(modifier, horizontalArrangement = arrangement, verticalAlignment = Alignment.CenterVertically) {
+        order.forEachIndexed { i, w ->
+            key(w) {
+                Box(
+                    Modifier
+                        .onGloballyPositioned { centers[w] = it.boundsInParent().center.x }
+                        .zIndex(if (drag.widget == w) 1f else 0f)
+                        .graphicsLayer {
+                            translationX = if (drag.widget == w) drag.dx else 0f
+                            alpha = if (drag.widget == w) 0.82f else 1f
+                        }
+                        .pointerInput(w, order) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                // Right- and middle-click stay the widget's own actions; only the primary button drags.
+                                if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) return@awaitEachGesture
+                                var dx = 0f
+                                awaitHorizontalTouchSlopOrCancellation(down.id) { change, over ->
+                                    change.consume()
+                                    dx = over
+                                } ?: return@awaitEachGesture
+                                drag.from = i
+                                drag.widget = w
+                                drag.dx = dx
+                                drag.to = i
+                                horizontalDrag(down.id) { change ->
+                                    dx += change.positionChange().x
+                                    drag.dx = dx
+                                    val x = (centers[w] ?: 0f) + dx
+                                    drag.to = order.indices.count { j -> j != i && (centers[order[j]] ?: 0f) < x }
+                                        .coerceIn(0, maxOf(0, order.lastIndex))
+                                    change.consume()
+                                }
+                                val from = drag.from
+                                val to = drag.to
+                                drag.widget = null
+                                drag.from = -1
+                                drag.to = -1
+                                drag.dx = 0f
+                                if (to != from) desk.moveBarWidget(section, from, to)
+                            }
+                        },
+                ) {
+                    BarWidgetContent(desk, w)
+                    if (drag.active && drag.to == i && drag.from != i) {
+                        Box(
+                            Modifier.align(if (drag.to < drag.from) Alignment.CenterStart else Alignment.CenterEnd)
+                                .width(2.dp).height(22.dp).background(C.accent),
+                        )
+                    }
                 }
             }
         }
-        // Centre: the clock, like Omarchy's.
-        HoverBox(Modifier.height(30.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) {
+    }
+}
+
+/** One bar widget. Hidden states (mirror badge, app strip) draw nothing, leaving the slot empty. */
+@Composable
+private fun BarWidgetContent(desk: Desk, w: BarWidget) {
+    when (w) {
+        BarWidget.MENU -> HoverBox(Modifier.size(30.dp, 28.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
+        BarWidget.WORKSPACES -> WorkspacePills(desk)
+        BarWidget.APPS -> if (!desk.dockEnabled) {
+            Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+                desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
+            }
+        }
+        BarWidget.CLOCK -> HoverBox(Modifier.height(30.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (Notifs.list.isNotEmpty()) {
                     Box(Modifier.size(6.dp).clip(CircleShape).background(C.accent))
@@ -357,25 +443,20 @@ fun TaskbarContent(desk: Desk) {
                 Clock()
             }
         }
-        // Right: the tray - helper state and the quick settings.
-        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        BarWidget.MIRROR -> if (desk.bridged) {
             // The monitor is mirroring the phone and the desk draws through the bridge (Android 17).
-            if (desk.bridged) {
-                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.field).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                    Label("mirrored", 11.sp, C.dim, FontWeight.Medium)
-                }
-                Spacer(Modifier.width(10.dp))
+            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.field).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                Label("mirrored", 11.sp, C.dim, FontWeight.Medium)
             }
-            if (!desk.helper) {
-                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                    Label("helper offline", 11.sp, C.accent, FontWeight.Medium)
-                }
-            } else {
-                Box(Modifier.size(6.dp).clip(CircleShape).background(C.ok))
-            }
-            Spacer(Modifier.width(12.dp))
-            HoverBox(Modifier.size(28.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) { Glyph(Icon.Gear, C.text, 15.dp) }
         }
+        BarWidget.HELPER -> if (!desk.helper) {
+            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
+                Label("helper offline", 11.sp, C.accent, FontWeight.Medium)
+            }
+        } else {
+            Box(Modifier.size(6.dp).clip(CircleShape).background(C.ok))
+        }
+        BarWidget.GEAR -> HoverBox(Modifier.size(28.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) { Glyph(Icon.Gear, C.text, 15.dp) }
     }
 }
 
@@ -896,7 +977,7 @@ private fun DesktopIcon(desk: Desk, pkg: String) {
         Modifier.size(88.dp, 96.dp)
             .onGloballyPositioned { at = IntOffset(it.positionInWindow().x.toInt(), it.positionInWindow().y.toInt()) },
         radius = 12.dp,
-        onSecondary = { desk.showIconMenu(pkg, at.x, at.y + desk.barH) },
+        onSecondary = { desk.showIconMenu(pkg, at.x, at.y + desk.deskArea.top) },
         onClick = { desk.launch(pkg) },
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -916,7 +997,7 @@ private fun Modifier.desktopMenu(desk: Desk): Modifier = pointerInput(desk) {
         val at = awaitFirstDown(requireUnconsumed = false).position
         val secondary = currentEvent.buttons.isSecondaryPressed
         val up = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) { waitForUpOrCancellation() }
-        if (secondary || up == null) desk.showDesktopMenu(at.x.toInt(), at.y.toInt() + desk.barH)
+        if (secondary || up == null) desk.showDesktopMenu(at.x.toInt(), at.y.toInt() + desk.deskArea.top)
     }
 }
 

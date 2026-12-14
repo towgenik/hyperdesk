@@ -210,8 +210,14 @@ and display settings, power = battery and the phone-screen toggle, calendar = `A
   Omarchy cycles them by double-clicking empty bar space. In HyperDesk "glassy" is a translucent `C.bar`
   (no blur - Android overlays cannot reliably blur what is behind them), opaque is `C.bar`.
 - Height: 28dp (compact 24dp), text 11-12sp, icons 14dp. It is a strip, not a shelf.
-- Top by default. Omarchy lets you drag the bar to any edge; HyperDesk keeps top-only in v1 (the layouts
-  assume a top strip) and documents dragging as a later item.
+- Top by default; [Prefs.barEdge] moves it to the bottom, and the desk area, dock, menus and OSD follow
+  the chosen edge. Omarchy also lets you drag the bar to any edge; HyperDesk exposes the edge in
+  Appearance → Bar position and Settings → Display (left/right are not supported yet: the bar and its
+  widgets are laid out as a horizontal strip).
+- Widget rearrangement: the three sections keep their widgets in a persisted order
+  ([Prefs.barOrder]). Dragging a widget within its section reorders it, and the Appearance menu or
+  Settings → Display resets the order. The running-app strip keeps its horizontal scroll (a drag there
+  scrolls it), and the dock's pinned-app drag-to-reorder is unchanged.
 - Auto-hide: Omarchy keeps the bar always visible by default; HyperDesk should match (`never` default),
   with `when covered` as an option for small screens. `Super+Shift+Space` toggles it, exactly like Omarchy.
 

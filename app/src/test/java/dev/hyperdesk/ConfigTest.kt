@@ -14,6 +14,8 @@ class ConfigTest {
         tiling = false,
         gaps = false,
         barBackground = 2,
+        barEdge = BarEdge.BOTTOM.name,
+        barOrder = "menu,workspaces,apps;clock;gear,helper,mirror",
         wsCount = 3,
         wsLayouts = mapOf(1 to 1, 2 to 4, 3 to 0),
         wsRatios = mapOf(1 to 0.35f, 2 to 0.75f),
@@ -67,6 +69,7 @@ class ConfigTest {
             """{"version":1,"wsLayouts":{"x":0}}""",   // bad map key
             """{"version":1,"wsLayouts":{"1":99}}""",  // unknown layout
             """{"version":1,"dockMode":7}""",          // out of range
+            """{"version":1,"barEdge":"SIDE"}""",      // unknown bar edge
             """{"version":1,}""",                      // trailing comma
         )) {
             assertThrows(bad, IllegalArgumentException::class.java) { Config.decode(bad) }

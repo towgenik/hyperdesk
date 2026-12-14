@@ -17,6 +17,10 @@ data class ConfigSnapshot(
     val tiling: Boolean = true,
     val gaps: Boolean = true,
     val barBackground: Int = 0,
+    /** Which edge the bar sits on: [BarEdge] name. */
+    val barEdge: String = BarEdge.TOP.name,
+    /** Bar widget order per section, as [BarLayout] encodes it ("" is the default). */
+    val barOrder: String = "",
     val wsCount: Int = 5,
     /** Workspace number -> [LayoutKind] ordinal. */
     val wsLayouts: Map<Int, Int> = emptyMap(),
@@ -57,6 +61,8 @@ object Config {
         fields["tiling"] = c.tiling
         fields["gaps"] = c.gaps
         fields["barBackground"] = c.barBackground
+        fields["barEdge"] = c.barEdge
+        fields["barOrder"] = c.barOrder
         fields["wsCount"] = c.wsCount
         fields["wsLayouts"] = c.wsLayouts
         fields["wsRatios"] = c.wsRatios
@@ -90,6 +96,8 @@ object Config {
         if (dock !in Prefs.DOCK_AUTO..Prefs.DOCK_OFF) throw IllegalArgumentException("dockMode must be 0..2")
         val bar = int("barBackground", base.barBackground)
         if (bar !in 0..2) throw IllegalArgumentException("barBackground must be 0..2")
+        val edge = string("barEdge", base.barEdge)
+        if (BarEdge.entries.none { it.name == edge }) throw IllegalArgumentException("barEdge must be TOP or BOTTOM")
         val wallpaper = int("wallpaper", base.wallpaper)
         if (wallpaper < -1) throw IllegalArgumentException("wallpaper must be -1 or more")
         val wsCount = int("wsCount", base.wsCount)
@@ -113,6 +121,8 @@ object Config {
             tiling = bool("tiling", base.tiling),
             gaps = bool("gaps", base.gaps),
             barBackground = bar,
+            barEdge = edge,
+            barOrder = string("barOrder", base.barOrder),
             wsCount = wsCount,
             wsLayouts = layouts,
             wsRatios = ratios.mapValues { (_, r) -> r.coerceIn(0.25f, 0.75f) },

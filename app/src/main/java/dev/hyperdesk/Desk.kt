@@ -35,11 +35,27 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun dp(v: Int) = (v * density + 0.5f).toInt()
     val barH get() = dp(40)
 
+    var barEdge by mutableStateOf(Prefs.barEdge)
+        private set
+    val barTop get() = barEdge == BarEdge.TOP
+
+    /** Widget order per section; [BarLayout] repairs whatever an old save holds. */
+    var barOrder by mutableStateOf(BarLayout.parse(Prefs.barOrder))
+        private set
+
     val screen: Rect get() = wm.maximumWindowMetrics.bounds
-    /** Everything below the top bar. */
-    val deskArea: Rect get() = screen.let { Rect(0, barH, it.width(), it.height()) }
+    /** Everything outside the bar. */
+    val deskArea: Rect get() = screen.let {
+        if (barTop) Rect(0, barH, it.width(), it.height()) else Rect(0, 0, it.width(), it.height() - barH)
+    }
     /** Where an app's own rectangle may go: the desk minus room for the title bar drawn above it. */
     val workArea: Rect get() = deskArea.also { it.top += decor.barH }
+
+    /** Gravity for something that hangs off the bar: below a top bar, above a bottom one. */
+    fun barGravity(horizontal: Int) = (if (barTop) Gravity.TOP else Gravity.BOTTOM) or horizontal
+
+    /** Y offset just inside the monitor from a top bar, and none when the bar is at the bottom. */
+    fun topInset(extra: Int) = if (barTop) barH + extra else extra
 
     /** Windows on this display, in the order they were first seen. */
     var tasks: List<Task> = emptyList()
@@ -95,6 +111,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "ratio" -> adjustRatio(a.getOrNull(1)?.toIntOrNull() ?: 100)
             "theme" -> { C.applyTo(a.getOrNull(1) ?: Themes.DEFAULT, svc); decor.reloadWallpaper() }
             "dock" -> a.getOrNull(1)?.toIntOrNull()?.let(::applyDockMode) ?: cycleDock()
+            "bar" -> when (val v = a.getOrNull(1)) {
+                null -> showOsd("Bar: ${barEdgeLabel()}", icon = Icon.Dock)
+                "reset" -> resetBarOrder()
+                else -> BarEdge.entries.firstOrNull { it.name.equals(v, true) }?.let(::applyBarEdge)
+            }
             "nightlight" -> if (a.getOrNull(1) == null) toggleNightLight() else { Prefs.nightLight = a[1] == "1"; applyNightLight() }
             "quake" -> toggleQuake()
             "clipboard" -> toggleClipboard()
@@ -149,7 +170,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toggleFullscreen(t: Task) = if (fullscreenId == t.id) exitFullscreen() else enterFullscreen(t)
 
-    private fun showTaskbar() = taskbar.show(WindowManager.LayoutParams.MATCH_PARENT, barH, Gravity.TOP, 0, 0, keepScreenOn = true)
+    private fun showTaskbar() = taskbar.show(
+        WindowManager.LayoutParams.MATCH_PARENT, barH,
+        if (barTop) Gravity.TOP else Gravity.BOTTOM, 0, 0, keepScreenOn = true,
+    )
 
     private fun enterFullscreen(t: Task) {
         exitFullscreen()
@@ -866,7 +890,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         decor.start()
         // 1×1 off screen until refresh() knows what the workspace holds: a full-screen touchable
         // overlay would swallow the first click meant for a window.
-        desktopWin.show(1, 1, Gravity.TOP or Gravity.LEFT, -2, barH)
+        desktopWin.show(1, 1, Gravity.TOP or Gravity.LEFT, -2, deskArea.top)
         showTaskbar()
         updateDock()
         bindMice(offerTouchpad = true)
@@ -1098,6 +1122,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         MenuRow("Theme: ${C.theme.name}", "Super+Ctrl+T") { showThemePicker() },
         MenuRow("Wallpaper", "Super+Ctrl+W") { cycleWallpaper() },
         MenuRow("Bar background", "clear / glassy / opaque") { cycleBarBackground() },
+        MenuRow("Bar position: ${barEdgeLabel()}", "top / bottom") { cycleBarEdge() },
+        MenuRow("Reset bar layout") { resetBarOrder() },
         MenuRow(if (barHidden) "Show the bar" else "Hide the bar", "Super+Shift+Space") { toggleBar() },
         MenuRow("Dock: ${dockLabel()}", "Super+Shift+D") { cycleDock() },
         MenuRow(if (gapsEnabled) "Turn window gaps off" else "Turn window gaps on", "Super+Shift+Backspace") { toggleGaps() },
@@ -1122,13 +1148,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             PopupContent(items) { dismissPopup() }
         }
         val x = anchorX.coerceIn(dp(8), maxOf(dp(8), screen.width() - dp(260)))
-        // A dock menu opens above the dock instead of under the top bar.
+        // A dock menu opens above the dock; bar menus open just past the bar's edge.
         val y = if (fromBottom) {
-            (screen.height() - dp(66) - dp(42) * items.size - dp(12)).coerceAtLeast(dp(8))
+            (screen.height() - dp(66) - dp(42) * items.size - dp(12) - if (barTop) 0 else barH).coerceAtLeast(dp(8))
         } else {
             barH + dp(8)
         }
-        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, x, y)
+        val gravity = if (fromBottom) Gravity.TOP or Gravity.LEFT else barGravity(Gravity.LEFT)
+        w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, gravity, x, y)
         popup = w
     }
 
@@ -1469,6 +1496,42 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         Prefs.barBackground = barBackground
     }
 
+    fun barEdgeLabel() = if (barTop) "top" else "bottom"
+
+    /** Move the bar to [edge]: the taskbar, the desk area and everything anchored to the bar follow. */
+    fun applyBarEdge(edge: BarEdge) {
+        if (barEdge != edge) {
+            barEdge = edge
+            Prefs.barEdge = edge
+            if (!barHidden) { taskbar.hide(); showTaskbar() }
+            hideQuick(); dismissPopup(); hideTip()
+            // The dock and its reveal edge hang off the bar, so they move with it.
+            if (dockVisible) { dockWin.hide(); dockVisible = false }
+            if (dockEdge.showing) dockEdge.hide()
+        }
+        updateDesktop()
+        updateDock()
+    }
+
+    fun cycleBarEdge() {
+        applyBarEdge(if (barTop) BarEdge.BOTTOM else BarEdge.TOP)
+        showOsd("Bar: ${barEdgeLabel()}", icon = Icon.Dock)
+    }
+
+    fun barWidgets(section: BarSection): List<BarWidget> = barOrder[section] ?: BarLayout.defaultOrder(section)
+
+    fun moveBarWidget(section: BarSection, from: Int, to: Int) {
+        val next = BarLayout.move(barOrder, section, from, to)
+        if (next == barOrder) return
+        barOrder = next
+        Prefs.barOrder = BarLayout.encode(next)
+    }
+
+    fun resetBarOrder() {
+        barOrder = BarLayout.defaults()
+        Prefs.barOrder = ""
+        toast("Bar layout reset")
+    }
     fun toggleGaps() {
         gapsEnabled = !gapsEnabled
         Prefs.gaps = gapsEnabled
@@ -1513,6 +1576,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         C.applyTo(Prefs.themeName, svc)
         decor.reloadWallpaper()
         barBackground = Prefs.barBackground
+        barOrder = BarLayout.parse(Prefs.barOrder)
+        applyBarEdge(Prefs.barEdge)
         if (gapsEnabled != Prefs.gaps) toggleGaps()
         if (nightLight != Prefs.nightLight) applyNightLight()
         if (workspace > Prefs.wsCount) switchWorkspace(Prefs.wsCount)
@@ -1559,7 +1624,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             if (want) {
                 dockWin.show(
                     WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, 0,
+                    Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, if (barTop) 0 else barH,
                 )
             } else {
                 hideTip()
@@ -1568,7 +1633,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
         val edge = dockMode == Prefs.DOCK_AUTO && !want && !blocked
         if (edge && !dockEdge.showing) {
-            dockEdge.show(WindowManager.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM, 0, 0)
+            dockEdge.show(WindowManager.LayoutParams.MATCH_PARENT, dp(3), Gravity.BOTTOM, 0, if (barTop) 0 else barH)
         } else if (!edge && dockEdge.showing) {
             dockEdge.hide()
         }
@@ -1595,15 +1660,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (!desktopWin.showing) return
         val rects = windowRects()
         val clear = fullscreenId == -1 && rects.isEmpty()
+        val area = deskArea
         if (clear) {
-            desktopWin.layout(deskArea.width(), deskArea.height(), Gravity.TOP or Gravity.LEFT, 0, barH)
+            desktopWin.layout(area.width(), area.height(), Gravity.TOP or Gravity.LEFT, area.left, area.top)
             return
         }
-        val strip = Rect(0, barH, desktopStripW, screen.height())
+        val strip = Rect(area.left, area.top, area.left + desktopStripW, area.bottom)
         if (rects.none { Rect.intersects(it, strip) }) {
-            desktopWin.layout(desktopStripW, deskArea.height(), Gravity.TOP or Gravity.LEFT, 0, barH)
+            desktopWin.layout(desktopStripW, area.height(), Gravity.TOP or Gravity.LEFT, area.left, area.top)
         } else {
-            desktopWin.layout(1, 1, Gravity.TOP or Gravity.LEFT, -2, barH)
+            desktopWin.layout(1, 1, Gravity.TOP or Gravity.LEFT, -2, area.top)
         }
     }
 
@@ -1625,7 +1691,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun toggleDesktopMenu() {
-        if (popup != null) dismissPopup() else showDesktopMenu(dp(16), barH + dp(8))
+        if (popup != null) dismissPopup() else showDesktopMenu(dp(16), deskArea.top + dp(8))
     }
 
     /** Right-click on the wallpaper: the desktop menu, every entry an action the desk already has. */
@@ -1814,7 +1880,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (!Prefs.notifications) return
         ui.post {
             callNotif = n
-            callWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, barH + dp(12))
+            callWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, topInset(dp(12)))
         }
     }
 
@@ -1843,7 +1909,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (!Prefs.notifications) return
         ui.post {
             toastNotif = n
-            notifWin.show(dp(380), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(16), barH + dp(16))
+            notifWin.show(dp(380), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(16), topInset(dp(16)))
             ui.removeCallbacks(hideNotif)
             ui.postDelayed(hideNotif, 5500)
         }
@@ -1923,7 +1989,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toggleQuick() = if (quickOpen) hideQuick() else {
         dismissPopup(); hideMenu(); hideHelp(); hideClipboard()
-        quickWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.RIGHT, dp(12), barH + dp(12))
+        quickWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, barGravity(Gravity.RIGHT), dp(12), barH + dp(12))
         quickOpen = true
     }
 
@@ -2027,7 +2093,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun toast(text: String) {
         toastText = text
-        toastWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, barH + dp(12))
+        toastWin.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL, 0, topInset(dp(12)))
         ui.removeCallbacks(hideToast)
         ui.postDelayed(hideToast, 2200)
     }
@@ -2040,11 +2106,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
      */
     fun showOsd(text: String, icon: Icon? = null, badge: String? = null, level: Float? = null, tint: Color = C.accent) {
         osd = Osd(text, icon, badge, level, tint)
-        // Bottom centre, clear of the dock: the top of the monitor belongs to the bar, toasts and
-        // notification banners, and the bottom is where a media/volume-style OSD is expected.
+        // Bottom centre, clear of the dock and of a bottom bar: the top of the monitor belongs to the
+        // bar, toasts and notification banners, and the bottom is where a media/volume-style OSD is expected.
         osdWin.show(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
-            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(72),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(72) + if (barTop) 0 else barH,
         )
         ui.removeCallbacks(hideOsd)
         ui.postDelayed(hideOsd, OSD_MS)
@@ -2059,10 +2125,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (t != null) loadPreviews(listOf(t))
         val w = OverlayWindow(this, focusable = false, touchable = false) { TipContent(tipText, previews[tipTask]) }
         if (fromBottom) {
-            // Just above the dock.
-            w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(62))
+            // Just above the dock, which sits above a bottom bar.
+            w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(62) + if (barTop) 0 else barH)
         } else {
-            w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.LEFT, maxOf(dp(4), anchorX - dp(8)), barH + dp(6))
+            w.show(WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT, barGravity(Gravity.LEFT), maxOf(dp(4), anchorX - dp(8)), barH + dp(6))
         }
         tipWin = w
     }

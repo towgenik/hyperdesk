@@ -112,6 +112,16 @@ object Prefs {
         get() = sp.getInt("barBackground", 0)
         set(v) = sp.edit().putInt("barBackground", v).apply()
 
+    /** Which edge of the monitor the bar sits on. */
+    var barEdge: BarEdge
+        get() = BarEdge.entries.firstOrNull { it.name == sp.getString("barEdge", null) } ?: BarEdge.TOP
+        set(v) = sp.edit().putString("barEdge", v.name).apply()
+
+    /** Widget order per bar section (see [BarLayout]); empty means the default order. */
+    var barOrder: String
+        get() = sp.getString("barOrder", "") ?: ""
+        set(v) = sp.edit().putString("barOrder", v).apply()
+
     /** Dock behaviour: [DOCK_AUTO], [DOCK_ALWAYS] or [DOCK_OFF]. */
     var dockMode: Int
         get() = sp.getInt("dockMode", DOCK_AUTO)

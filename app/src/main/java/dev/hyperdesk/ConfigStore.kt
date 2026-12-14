@@ -15,6 +15,8 @@ object ConfigStore {
         tiling = Prefs.tiling,
         gaps = Prefs.gaps,
         barBackground = Prefs.barBackground,
+        barEdge = Prefs.barEdge.name,
+        barOrder = Prefs.barOrder,
         wsCount = Prefs.wsCount,
         wsLayouts = (1..Prefs.wsCount).associateWith { Prefs.wsLayout(it) },
         wsRatios = (1..Prefs.wsCount).associateWith { Prefs.wsRatio(it) },
@@ -46,6 +48,8 @@ object ConfigStore {
         Prefs.tiling = c.tiling
         Prefs.gaps = c.gaps
         Prefs.barBackground = c.barBackground
+        Prefs.barEdge = BarEdge.entries.firstOrNull { it.name == c.barEdge } ?: BarEdge.TOP
+        Prefs.barOrder = c.barOrder
         Prefs.wsCount = c.wsCount
         for ((ws, kind) in c.wsLayouts) Prefs.setWsLayout(ws, kind)
         for ((ws, ratio) in c.wsRatios) Prefs.setWsRatio(ws, ratio)

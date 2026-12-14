@@ -13,6 +13,10 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   tabs and maximize icon) instead of letting the chrome pop at the end; a tiled window now fills the
   desk flush under the top bar when maximized. A new "Reduce motion" switch in Settings → Display
   turns the window animations off.
+- An arrangeable bar: it can sit at the top (default) or the bottom of the monitor (Appearance → Bar
+  position, or Settings → Display), and the desk area, dock, menus, popups, OSD and tooltips follow it.
+  Drag a widget within its bar section to reorder it; the order is persisted, and the Appearance menu or
+  Settings → Display resets it to the default.
 - Configuration export and import (Settings → Configuration): every desktop setting goes to one JSON
   file through the system file picker, and an imported file is validated and applied to the running desk
   without a restart. The Wireless debugging pairing, its key, window positions, the clipboard and the
