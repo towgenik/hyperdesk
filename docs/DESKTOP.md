@@ -430,12 +430,21 @@ Recommend: title bar inside the tile, app content below it, so the window is exa
 
 ### 10.4 Minimum sizes and overflow
 
-Android apps declare `minWidth/minHeight`. Policy when a tile is smaller:
+Android apps declare `minWidth/minHeight`; the helper reads them from `TaskInfo` (falling back to the top
+activity's `WindowLayout`) and the resize policy uses them. Policy when a tile is smaller:
 
-1. Try the next layout with fewer columns (grid) or adjust the ratio.
-2. If still too small: keep the tile but letterbox the app at its min size (centered, clipped), indicating overflow.
-3. If the app is not resizeable at all: float it at its preferred size by rule, with a toast the first time.
-4. Never silently move it to another workspace.
+1. Try the next layout with fewer columns (grid) or adjust the ratio. The layout engine does not see
+   minimum sizes yet, so this is still open.
+2. If still too small: keep the tile. The task gets the whole tile, Android fits the app inside it
+   (normally letterboxed at its minimum), and a dashed outline on the click-through stage marks the
+   content the app asked for. Because the task covers the tile, the tile is the hit area: clicks in the
+   empty margin focus the window.
+3. If the platform clamps the task to the app's minimum instead (detected from the reported bounds), float
+   the window at that size and offer a "Float" rule in a one-time OSD. Android cannot clip one app's
+   window to another's rectangle, so this is the fallback when letterboxing is refused.
+4. If the app is not resizeable at all: float it at its preferred size by rule, with the same OSD. A
+   "never float" rule keeps it tiled, and the desk stops re-requesting a size the platform refuses.
+5. Never silently move it to another workspace.
 
 ### 10.5 Animations
 

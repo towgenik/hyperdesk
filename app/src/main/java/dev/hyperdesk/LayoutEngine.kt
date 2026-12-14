@@ -120,6 +120,18 @@ object LayoutEngine {
     }
 
     /**
+     * Where an app's content sits when its declared minimum is larger than the tile it got: the
+     * minimum, centred, clipped to the tile. A dimension the tile cannot hold is the tile itself.
+     */
+    fun letterbox(tile: Box, minW: Int, minH: Int): Box {
+        val w = minW.coerceAtMost(tile.width).coerceAtLeast(0)
+        val h = minH.coerceAtMost(tile.height).coerceAtLeast(0)
+        val l = tile.left + (tile.width - w) / 2
+        val t = tile.top + (tile.height - h) / 2
+        return Box(l, t, l + w, t + h)
+    }
+
+    /**
      * The same rect clipped to [a], so a window count or gap the area cannot hold still gives
      * non-inverted boxes inside it instead of negative sizes.
      */

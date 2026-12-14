@@ -90,14 +90,21 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   through minimize/restore, and closing it empties the scratchpad.
 - An on-screen display for state changes: switching workspace, layout, dock mode, theme, interface size,
   night light and recording start/stop flash a short pill at the bottom centre of the monitor (above the
-  dock) for 1.2 s. Newer changes replace the pill instead of stacking, and it never takes clicks. Messages
-  that are not state changes (errors, the saved recording's path) keep the top toast.
+  dock) for 1.2 s. Newer changes replace the pill instead of stacking, and it takes no clicks unless a
+  hint offers an action. Messages that are not state changes (errors, the saved recording's path) keep
+  the top toast.
 - Display handling: the helper reports every connected display (id, name, size, state), logged by the
   `displays` debug hook, and `Super+Ctrl+Shift+Right/Left` (or `Ctrl+Alt+Tab`) move the focused window to
   the next or previous extended display, wrapping. The live display list is read again right before each
   move, so an unplugged display is never acted on, and the bar marks the monitor as `mirrored` when the
   desktop runs through the Android 17 bridge. Workspaces belong to the desk, not a display, so there is
   no move-workspace-to-display yet.
+- Windows that will not fit: when a tiled app declares a minimum size larger than its tile, the tile is
+  kept and the app is letterboxed inside it, with a dashed outline marking the content it asked for. The
+  task still covers the whole tile, so a click in the empty margin focuses the window like any other. If
+  the platform clamps the window to its minimum instead, the window floats at that size and a one-time
+  OSD offers a "Float" rule for the app; apps that cannot resize at all keep floating with the same
+  hint, and "always"/"never float" rules are honoured.
 
 ### Changed
 - Quick settings moved from `Super+A` to `Super+Ctrl+A` (Omarchy's audio-panel key): `Super+A/C/X/V` are

@@ -498,6 +498,10 @@ object ShellServer {
             val b = wc?.javaClass?.getMethod("getBounds")?.invoke(wc) as? Rect
             o.put("mode", wc?.javaClass?.getMethod("getWindowingMode")?.invoke(wc) ?: 0)
             o.put("resizeable", field(t, "isResizeable") ?: true)
+            // The app's own minimum: TaskInfo computes it; the top activity's WindowLayout is the public fallback.
+            val wl = field(field(t, "topActivityInfo"), "windowLayout")
+            o.put("minW", (field(t, "minWidth") ?: field(wl, "minWidth")) as? Int ?: 0)
+            o.put("minH", (field(t, "minHeight") ?: field(wl, "minHeight")) as? Int ?: 0)
             if (b != null) o.put("bounds", JSONArray(listOf(b.left, b.top, b.right, b.bottom)))
             try {
                 val info = freeformInfo?.invoke(null, id)

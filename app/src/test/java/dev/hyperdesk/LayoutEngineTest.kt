@@ -342,4 +342,34 @@ class LayoutEngineTest {
             assertInside(boxes, tiny)
         }
     }
+
+    // ---- letterboxing a window that wants more than its tile --------------------------------------
+
+    @Test fun letterboxCentresTheMinimum() {
+        assertEquals(Box(100, 100, 300, 200), LayoutEngine.letterbox(Box(0, 0, 400, 300), 200, 100))
+    }
+
+    @Test fun letterboxClipsEachOversizedDimensionToTheTile() {
+        // Wider than the tile, shorter: full width, centred vertically.
+        assertEquals(Box(0, 100, 400, 200), LayoutEngine.letterbox(Box(0, 0, 400, 300), 800, 100))
+        // Taller than the tile, narrower: centred horizontally, full height.
+        assertEquals(Box(100, 0, 300, 300), LayoutEngine.letterbox(Box(0, 0, 400, 300), 200, 900))
+    }
+
+    @Test fun letterboxOfSomethingThatCannotFitIsTheTile() {
+        val tile = Box(10, 20, 410, 320)
+        assertEquals(tile, LayoutEngine.letterbox(tile, 800, 900))
+    }
+
+    @Test fun letterboxWithoutAMinimumIsEmpty() {
+        assertEquals(Box(200, 150, 200, 150), LayoutEngine.letterbox(Box(0, 0, 400, 300), 0, 0))
+    }
+
+    @Test fun letterboxStaysInsideTheTile() {
+        val tile = Box(10, 20, 410, 320)
+        for ((mw, mh) in listOf(0 to 0, 50 to 50, 400 to 300, 401 to 301, 900 to 900)) {
+            val b = LayoutEngine.letterbox(tile, mw, mh)
+            assertTrue("$mw x $mh: $b inside $tile", b.left >= tile.left && b.top >= tile.top && b.right <= tile.right && b.bottom <= tile.bottom)
+        }
+    }
 }

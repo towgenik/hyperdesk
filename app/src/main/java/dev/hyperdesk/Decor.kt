@@ -7,6 +7,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -156,6 +157,7 @@ class Decor(private val desk: Desk) {
                     hover = if (t.id == hoverId) hover else -1,
                     maximized = !tiled(t) && managed(t) && desk.isMaximized(bodyOf(r)), noTitle = tiled(t),
                     tabs = desk.groupTabs(t.id),
+                    overflow = desk.letterboxOf(t.id),
                 )
             },
         )
@@ -717,6 +719,8 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
         val id: Int, val rect: Rect, val label: String, val icon: Bitmap?, val top: Boolean, val plain: Boolean = false,
         val hover: Int = -1, val maximized: Boolean = false, val noTitle: Boolean = false,
         val tabs: List<GroupTab> = emptyList(),
+        /** The app's wanted content rect when its tile is smaller than its minimum: drawn as an overflow hint. */
+        val overflow: Rect? = null,
     )
 
     private val d = ctx.resources.displayMetrics.density
@@ -747,6 +751,11 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     private val shadow = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); setShadowLayer(30 * d, 0f, 10 * d, 0x8C000000.toInt()) }
     private val lift = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF000000.toInt(); setShadowLayer(48 * d, 0f, 18 * d, 0xB3000000.toInt()) }
     private val border = Paint().apply { color = 0x2EFFFFFF; style = Paint.Style.STROKE; strokeWidth = d }
+    private val overflowLine = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 1.5f * d
+        pathEffect = DashPathEffect(floatArrayOf(6 * d, 5 * d), 0f)
+    }
     private val ghostFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = (C.accent.toArgb() and 0x00FFFFFF) or 0x24000000 }
     private val ghostLine = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = C.accent.toArgb(); style = Paint.Style.STROKE; strokeWidth = 2 * d }
     private val bmp = Paint(Paint.FILTER_BITMAP_FLAG)
@@ -875,6 +884,13 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
             border.color = (if (w.top) C.accent else C.stroke).toArgb()
             c.drawRect(f, border)
             if (k < 1f) c.restore()
+            // The app wants more than the tile it got: a quiet dashed outline of the content it asked for.
+            w.overflow?.let { o ->
+                overflowLine.color = (C.accent.toArgb() and 0x00FFFFFF) or 0x8C000000.toInt()
+                f.set(o)
+                f.inset(d, d)
+                if (f.width() > 0 && f.height() > 0) c.drawRoundRect(f, 8 * d, 8 * d, overflowLine)
+            }
             c.restore()
         }
 

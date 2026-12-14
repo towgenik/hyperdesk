@@ -1242,7 +1242,8 @@ fun ToastContent(text: String) {
 
 /**
  * One OSD line: the state change in words plus a single indicator - a badge (workspace number), an
- * icon, a level bar, or an accent dot for changes that have no picture of their own.
+ * icon, a level bar, or an accent dot for changes that have no picture of their own. [action] adds a
+ * button (and makes the OSD's window take clicks) for hints that can be settled on the spot.
  */
 data class Osd(
     val text: String,
@@ -1250,10 +1251,11 @@ data class Osd(
     val badge: String? = null,
     val level: Float? = null,
     val tint: Color = C.accent,
+    val action: String? = null,
 )
 
 @Composable
-fun OsdContent(osd: Osd?) {
+fun OsdContent(osd: Osd?, onAction: () -> Unit = {}) {
     if (osd == null) return
     val shape = RoundedCornerShape(14.dp)
     Row(
@@ -1274,6 +1276,13 @@ fun OsdContent(osd: Osd?) {
         }
         Spacer(Modifier.width(10.dp))
         Label(osd.text, 13.sp, C.text, FontWeight.Medium)
+        osd.action?.let {
+            Spacer(Modifier.width(12.dp))
+            Box(
+                Modifier.clip(RoundedCornerShape(8.dp)).background(C.accent).mouseClick { onAction() }
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) { Label(it, 12.sp, C.onAccent, FontWeight.SemiBold) }
+        }
     }
 }
 

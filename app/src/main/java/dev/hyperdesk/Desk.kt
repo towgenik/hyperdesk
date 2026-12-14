@@ -139,7 +139,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 "ws=$workspace/$wsCount tiling=$tilingEnabled order=${wsOrder.mapValues { it.value }} " +
                     "wsOf=$wsOf min=${minimized.keys} wsParked=$wsParked float=$floating scratch=$scratchpadId " +
                     "focus=${focusedTask()?.id} groups=${groupMembers.mapValues { it.value }} gactive=$groupActive ghidden=$groupHidden " +
-                    "tasks=${tasks.map { it.id to it.pkg }} top=$topId",
+                    "letterbox=$letterbox refused=${refused.keys} tasks=${tasks.map { it.id to it.pkg }} top=$topId",
             )
         }
     }
@@ -220,6 +220,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private companion object {
         const val MODE_WINDOW = 6
         const val OSD_MS = 1200L
+        const val OSD_ACTION_MS = 6000L
         const val QUAKE_MAX_LINES = 500
         const val QUAKE_MAX_LINE = 2000
         const val QUAKE_HISTORY = 50
@@ -265,7 +266,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val wsRatio = HashMap<Int, Float>()
     /** Windows the user explicitly tiled even though the app says it cannot resize. */
     private val forceTiled = HashSet<Int>()
-    private val warnedFloat = HashSet<Int>()
+    /** Apps already shown a resize hint, so it stays one per app per session. */
+    private val warnedFit = HashSet<String>()
+    /** Tiled windows the app letterboxes inside their tile: id → the content rectangle it wants. */
+    private val letterbox = HashMap<Int, Rect>()
+    /** Consecutive refreshes a tiled window reported bounds other than its tile. */
+    private val offTile = HashMap<Int, Int>()
+    /** Windows the platform will not shrink to their tile (id → that tile): left alone, never asked again. */
+    private val refused = HashMap<Int, Rect>()
     /** When a window was last restored from another workspace, to ignore its stale off-screen bounds. */
     private val unparkedAt = HashMap<Int, Long>()
     private var layoutPending = false
@@ -536,6 +544,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val frames = layoutFrames()
         if (frames.isEmpty()) return
         for ((t, body) in frames) {
+            // A window the platform refuses to shrink keeps its own size: asking again every pass would fight it,
+            // unless the tile itself changed, which is a new question.
+            if (t.id in refused && refused[t.id] == body) continue
+            refused.remove(t.id)
             if (t.bounds != body) ShellClient.request("resize", t.id, *rectArgs(body))
         }
         svc.scheduleRefresh(120)
@@ -584,10 +596,97 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         for (id in ids) {
             val t = tasks.firstOrNull { it.id == id } ?: continue
             if (t.resizeable || id in floating || id in forceTiled || id in groupOf || id in minimized || id in wsParked) continue
-            if (Rules.resolve(t.pkg, Prefs.rules)?.float == FloatMode.Never) continue
+            val rule = Rules.resolve(t.pkg, Prefs.rules)
+            if (rule?.float == FloatMode.Never) continue
             floating.add(id)
             savedFloat[id] = Rect(t.bounds)
-            if (warnedFloat.add(id)) toast("${Apps.get(ctx, t.pkg)?.label ?: t.pkg} can't be resized: kept floating")
+            if (rule?.float != FloatMode.Always) resizeHint(t, "can't be resized")
+        }
+    }
+
+    /**
+     * The resize policy for a window whose app wants more than its tile.
+     *
+     * The tile is handed to the task as-is even when it is below the app's declared minimum: the task
+     * keeps that rectangle and the platform fits the app inside it (normally by letterboxing the
+     * content at its minimum). Because the task still covers the whole tile, a click in the empty
+     * margin lands on the window like any other (focus included), and the overflow outline is drawn
+     * on the click-through stage, which takes no input.
+     *
+     * Not every app or windowing stack accepts a task below its minimum: if the reported bounds keep
+     * coming back off the tile, the platform has clamped the window to its own minimum instead.
+     * Android cannot clip one app's window to another's rectangle, so there is nothing to letterbox
+     * with - the window is floated at the size it insists on. A "never float" rule (or an explicit
+     * tile request) wins: the window is then left where it is and no longer resized.
+     */
+    private fun checkSizes() {
+        if (!tilingEnabled) {
+            letterbox.clear(); offTile.clear(); refused.clear()
+            return
+        }
+        val frames = layoutFrames()
+        val live = frames.map { it.first.id }.toSet()
+        letterbox.keys.retainAll(live)
+        offTile.keys.retainAll(live)
+        refused.keys.retainAll(live)
+        val now = android.os.SystemClock.uptimeMillis()
+        val slop = dp(4)
+        for ((t, tile) in frames) {
+            if (t.minW <= tile.width() && t.minH <= tile.height()) {
+                letterbox.remove(t.id); offTile.remove(t.id); refused.remove(t.id)
+                continue
+            }
+            // A window mid-transition is not evidence of anything yet.
+            if (t.id in wsParked || decor.owns(t.id) || !onScreen(t.bounds)) {
+                letterbox.remove(t.id); offTile.remove(t.id)
+                continue
+            }
+            if (near(t.bounds, tile, slop)) {
+                // Centred at the minimum, clipped to the tile: the margin is what the outline marks.
+                val content = LayoutEngine.letterbox(Box(tile.left, tile.top, tile.right, tile.bottom), t.minW, t.minH)
+                letterbox[t.id] = Rect(content.left, content.top, content.right, content.bottom)
+                offTile.remove(t.id)
+                refused.remove(t.id)
+                continue
+            }
+            letterbox.remove(t.id)
+            if (refused[t.id] == tile) continue
+            // Let a fresh window finish launching and the resize round trip land before judging it.
+            if (now - (firstSeen[t.id] ?: now) < 2000) continue
+            val n = (offTile[t.id] ?: 0) + 1
+            if (n < 3) { offTile[t.id] = n; continue }
+            offTile.remove(t.id)
+            if (Rules.resolve(t.pkg, Prefs.rules)?.float == FloatMode.Never || t.id in forceTiled || t.id in groupOf) {
+                refused[t.id] = tile
+                continue
+            }
+            floating.add(t.id)
+            savedFloat[t.id] = Rect(t.bounds)
+            resizeHint(t, "doesn't fit this tile")
+        }
+    }
+
+    /** True when two rectangles agree within [slop] pixels on every edge. */
+    private fun near(a: Rect, b: Rect, slop: Int) =
+        kotlin.math.abs(a.left - b.left) <= slop && kotlin.math.abs(a.top - b.top) <= slop &&
+            kotlin.math.abs(a.right - b.right) <= slop && kotlin.math.abs(a.bottom - b.bottom) <= slop
+
+    /** The app's wanted content rectangle when its tile is too small, for the stage's overflow outline. */
+    fun letterboxOf(id: Int): Rect? = letterbox[id]
+
+    /** One OSD per app when a window cannot fit, offering the float rule that would settle it. */
+    private fun resizeHint(t: Task, why: String) {
+        if (!warnedFit.add(t.pkg)) return
+        val app = Apps.get(ctx, t.pkg)?.label ?: t.pkg
+        showOsd("$app $why", action = "Float") {
+            Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(float = FloatMode.Always))
+            if (t.id !in floating) {
+                floating.add(t.id)
+                savedFloat[t.id] = Rect(t.bounds)
+            }
+            layoutNow()
+            svc.scheduleRefresh(60)
+            toast("$app always floats")
         }
     }
 
@@ -837,11 +936,14 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         private set
     private val toastWin = OverlayWindow(this, focusable = false, touchable = false) { ToastContent(toastText) }
     // On-screen display for state changes (workspace, layout, dock, theme, size, night light, recording).
-    // One window: newer content replaces the pill instead of stacking, and the timer restarts.
+    // One window: newer content replaces the pill instead of stacking, and the timer restarts. It is
+    // rebuilt when an action needs it to take clicks (a plain OSD stays click-through).
     var osd by mutableStateOf<Osd?>(null)
         private set
-    private val osdWin = OverlayWindow(this, focusable = false, touchable = false) { OsdContent(osd) }
-    private val hideOsd = Runnable { osdWin.hide(); osd = null }
+    private var osdWin: OverlayWindow? = null
+    private var osdTouchable = false
+    private var osdAction: (() -> Unit)? = null
+    private val hideOsd = Runnable { osdWin?.hide(); osd = null; osdAction = null }
     var tipText by mutableStateOf("")
         private set
     private var tipWin: OverlayWindow? = null
@@ -973,7 +1075,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         hideQuake()
         switchCancel()
         toastWin.hide()
-        osdWin.hide()
+        osdWin?.hide()
         notifWin.hide()
         callWin.hide()
         callNotif = null
@@ -2102,18 +2204,36 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /**
      * Flash a state change in the OSD. A second call replaces the pill and restarts its timer, so a burst
-     * of changes (Super+3, Super+L) never leaves stale content behind.
+     * of changes (Super+3, Super+L) never leaves stale content behind. An [action] makes the pill
+     * clickable and keeps it up longer: it is the one-time hint's way to offer a rule.
      */
-    fun showOsd(text: String, icon: Icon? = null, badge: String? = null, level: Float? = null, tint: Color = C.accent) {
-        osd = Osd(text, icon, badge, level, tint)
+    fun showOsd(
+        text: String, icon: Icon? = null, badge: String? = null, level: Float? = null, tint: Color = C.accent,
+        action: String? = null, onAction: (() -> Unit)? = null,
+    ) {
+        osd = Osd(text, icon, badge, level, tint, action)
+        osdAction = onAction
+        val touchable = action != null
+        if (osdWin == null || osdTouchable != touchable) {
+            osdWin?.hide()
+            osdWin = OverlayWindow(this, focusable = false, touchable = touchable) { OsdContent(osd) { runOsdAction() } }
+            osdTouchable = touchable
+        }
         // Bottom centre, clear of the dock and of a bottom bar: the top of the monitor belongs to the
         // bar, toasts and notification banners, and the bottom is where a media/volume-style OSD is expected.
-        osdWin.show(
+        osdWin?.show(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL, 0, dp(72) + if (barTop) 0 else barH,
         )
         ui.removeCallbacks(hideOsd)
-        ui.postDelayed(hideOsd, OSD_MS)
+        ui.postDelayed(hideOsd, if (action != null) OSD_ACTION_MS else OSD_MS)
+    }
+
+    private fun runOsdAction() {
+        val action = osdAction ?: return
+        ui.removeCallbacks(hideOsd)
+        hideOsd.run()
+        action()
     }
 
     fun showTip(anchorX: Int, text: String, pkg: String? = null, fromBottom: Boolean = false) {
@@ -2543,6 +2663,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 tasks.forEach(::adopt)
                 settleWorkspaces()
                 for (g in groupMembers.keys.toList()) syncGroupVisibility(g)
+                checkSizes()
                 if (pullTarget != -1) tasks.firstOrNull { it.id == pullTarget }?.let { t -> pullTarget = -1; activate(t) }
             }
             decor.update(
