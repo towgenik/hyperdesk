@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -101,7 +102,10 @@ import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -737,6 +741,71 @@ fun Pill(text: String, accent: Boolean = false, onClick: () -> Unit) {
         Modifier.clip(RoundedCornerShape(10.dp)).background(bg).hoverable(src).mouseClick(onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 9.dp),
     ) { Label(text, 13.sp, if (accent) C.onAccent else C.text, FontWeight.Medium) }
+}
+
+// ---------------------------------------------------------------- quake console
+
+private fun quakeColor(kind: QuakeKind) = when (kind) {
+    QuakeKind.Input -> C.accent
+    QuakeKind.Error -> C.danger
+    QuakeKind.Output -> C.text
+}
+
+/** The Quake console: a shell over the desktop, scrollable output above one command line. */
+@Composable
+fun QuakeConsoleContent(desk: Desk) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
+    // The field keeps its own selection; Desk holds only the text, so history and submit can replace it.
+    var field by remember { mutableStateOf(TextFieldValue(desk.quakeInput)) }
+    LaunchedEffect(desk.quakeInput) {
+        if (field.text != desk.quakeInput) field = TextFieldValue(desk.quakeInput, TextRange(desk.quakeInput.length))
+    }
+    val scroll = rememberScrollState()
+    // Follow the tail: the first frame lays the new line out, the second sees the new scroll range.
+    LaunchedEffect(desk.quakeLines, desk.quakeRunning) {
+        withFrameNanos {}
+        withFrameNanos {}
+        scroll.scrollTo(scroll.maxValue)
+    }
+    Column(
+        Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.95f)).border(1.dp, C.stroke)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Label("Console", 11.sp, C.dim, FontWeight.SemiBold)
+            Spacer(Modifier.weight(1f))
+            Label(
+                if (desk.quakeRunning) "running…" else "Esc to close",
+                11.sp, if (desk.quakeRunning) C.accent else C.dim,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(scroll)) {
+            for (line in desk.quakeLines) {
+                BasicText(
+                    line.text.ifEmpty { " " },
+                    Modifier.fillMaxWidth().padding(vertical = 1.dp),
+                    TextStyle(color = quakeColor(line.kind), fontSize = 12.sp, fontFamily = FontFamily.Monospace),
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(C.field)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("$", style = TextStyle(color = C.accent, fontSize = 13.sp, fontFamily = FontFamily.Monospace))
+            Spacer(Modifier.width(8.dp))
+            BasicTextField(
+                field, { v -> field = v; desk.updateQuakeInput(v.text) }, Modifier.weight(1f).focusRequester(focus),
+                singleLine = true,
+                textStyle = TextStyle(color = C.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                cursorBrush = SolidColor(C.accent),
+            )
+        }
+    }
 }
 
 // ---------------------------------------------------------------- context menu

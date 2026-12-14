@@ -8,6 +8,9 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- A Quake console (`Super+grave`): a shell console slides over the top of the monitor and runs what you
+  type through the helper as the shell user. The output scrolls and wraps, commands keep a history
+  (arrow keys, persisted), `Ctrl+L` or `clear` empties it, and `Esc` puts it away.
 - Region screenshots: `Super+Shift+Alt+S` freezes the monitor, dims everything outside a dragged
   rectangle (with its size in pixels) and saves only that part to Pictures/Screenshots. Esc or a
   right-click cancels.

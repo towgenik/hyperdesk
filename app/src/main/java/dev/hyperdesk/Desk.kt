@@ -85,6 +85,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "theme" -> { C.applyTo(a.getOrNull(1) ?: Themes.DEFAULT, svc); decor.reloadWallpaper() }
             "dock" -> a.getOrNull(1)?.toIntOrNull()?.let(::applyDockMode) ?: cycleDock()
             "nightlight" -> if (a.getOrNull(1) == null) toggleNightLight() else { Prefs.nightLight = a[1] == "1"; applyNightLight() }
+            "quake" -> toggleQuake()
             "focus" -> focusDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "swap" -> swapDir(a.getOrNull(1)?.toIntOrNull() ?: 0, a.getOrNull(2)?.toIntOrNull() ?: 0)
             "state" -> android.util.Log.i(
@@ -166,7 +167,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         ui.removeCallbacks(hideFsPill)
         ui.postDelayed(hideFsPill, 2800)
     }
-    private companion object { const val MODE_WINDOW = 6 }
+    private companion object {
+        const val MODE_WINDOW = 6
+        const val QUAKE_MAX_LINES = 500
+        const val QUAKE_MAX_LINE = 2000
+        const val QUAKE_HISTORY = 50
+    }
     private val order = ArrayList<Int>()
 
     // ---- workspaces and tiling ----
@@ -476,6 +482,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     val dockEnabled get() = dockMode != Prefs.DOCK_OFF
     private val menuWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { MenuContent(this) }
     private val appsWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { StartMenuContent(this) }
+    private val quakeWin = OverlayWindow(this, focusable = true, onOutside = { hideQuake() }) { QuakeConsoleContent(this) }
     private var popup: OverlayWindow? = null
 
     // Alt+Tab switcher
@@ -602,6 +609,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         hideQuick()
         hideTip()
         hideOverview()
+        hideQuake()
         switchCancel()
         toastWin.hide()
         notifWin.hide()
@@ -662,7 +670,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleApps() = if (appsOpen) hideMenu() else showApps()
 
     fun showMenu() {
-        dismissPopup(); hideQuick(); hideHelp(); hideMenu()
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideQuake()
         menuQuery = ""
         menuIndex = 0
         menuIndex = menuSelectable().firstOrNull() ?: 0
@@ -751,6 +759,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         },
         MenuRow("System", header = true),
         MenuRow("Quick settings", "Super+A") { toggleQuick() },
+        MenuRow("Console", "Super+`") { toggleQuake() },
         MenuRow("Lock screen", "Super+Ctrl+L") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
         MenuRow("Power menu", "Super+Esc") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
     )
@@ -920,6 +929,86 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun overviewToWorkspace(n: Int) {
         hideOverview()
         switchWorkspace(n)
+    }
+
+    // ---- Quake console ----
+
+    var quakeOpen by mutableStateOf(false)
+        private set
+    var quakeLines by mutableStateOf(listOf<QuakeLine>())
+        private set
+    var quakeInput by mutableStateOf("")
+        private set
+    var quakeRunning by mutableStateOf(false)
+        private set
+    private var quakeHistoryIndex = -1
+
+    fun toggleQuake() = if (quakeOpen) hideQuake() else showQuake()
+
+    fun showQuake() {
+        dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideThemePicker(); hideOverview(); switchCancel()
+        quakeWin.show(
+            WindowManager.LayoutParams.MATCH_PARENT, (screen.height() * 0.45f).toInt(),
+            Gravity.TOP, 0, 0,
+        )
+        quakeOpen = true
+    }
+
+    fun hideQuake() {
+        quakeWin.hide()
+        quakeOpen = false
+    }
+
+    fun updateQuakeInput(s: String) {
+        quakeInput = s
+        quakeHistoryIndex = -1
+    }
+
+    /** Up (-1) and down (1) through the persisted commands; past the newest is an empty line. */
+    fun quakeHistory(dir: Int) {
+        val h = Prefs.shellHistory
+        if (h.isEmpty()) return
+        val i = if (quakeHistoryIndex < 0) {
+            if (dir > 0) return
+            h.size - 1
+        } else {
+            (quakeHistoryIndex + dir).let { if (it >= h.size) -1 else it.coerceAtLeast(-1) }
+        }
+        quakeHistoryIndex = i
+        quakeInput = if (i < 0) "" else h[i]
+    }
+
+    fun quakeClear() {
+        quakeLines = emptyList()
+    }
+
+    /** Runs the typed command through the helper as the shell user; nothing runs on its own. */
+    fun quakeSubmit() {
+        if (quakeRunning) return
+        val cmd = quakeInput.replace('\n', ' ').trim()
+        if (cmd.isEmpty()) return
+        quakeInput = ""
+        quakeHistoryIndex = -1
+        val h = Prefs.shellHistory
+        if (h.lastOrNull() != cmd) Prefs.shellHistory = (h + cmd).takeLast(QUAKE_HISTORY)
+        if (cmd == "clear") { quakeClear(); return }
+        quakeAppend(listOf(QuakeLine("$ $cmd", QuakeKind.Input)))
+        if (!ShellClient.connected) {
+            quakeAppend(listOf(QuakeLine("helper offline: no shell is connected", QuakeKind.Error)))
+            return
+        }
+        quakeRunning = true
+        ShellClient.request("sh", cmd) { out ->
+            if (stopped) return@request
+            quakeRunning = false
+            if (out == null) quakeAppend(listOf(QuakeLine("error: the helper did not answer", QuakeKind.Error)))
+            else if (out.isNotEmpty()) quakeAppend(out.split('\n').map { QuakeLine(it.take(QUAKE_MAX_LINE), QuakeKind.Output) })
+        }
+    }
+
+    /** Keep only the tail: a chatty command must not grow the console's memory without bound. */
+    private fun quakeAppend(lines: List<QuakeLine>) {
+        quakeLines = (quakeLines + lines).takeLast(QUAKE_MAX_LINES)
     }
 
     // ---- keymap actions ----
@@ -1127,6 +1216,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.SCREENSHOT -> screenshot()
             Keymap.REGION_SCREENSHOT -> regionScreenshot()
             Keymap.OVERVIEW -> toggleOverview()
+            Keymap.QUAKE -> toggleQuake()
             Keymap.VOICE -> try {
                 svc.startActivity(android.content.Intent(android.content.Intent.ACTION_VOICE_COMMAND).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
             } catch (_: Exception) { toast("No voice assistant on this phone") }
@@ -1831,3 +1921,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 data class BarEntry(val pkg: String, val running: Boolean, val focused: Boolean, val pinned: Boolean)
 
 class MenuItem(val label: String, val danger: Boolean = false, val action: () -> Unit)
+
+/** One line in the Quake console; [kind] picks its colour. */
+class QuakeLine(val text: String, val kind: QuakeKind = QuakeKind.Output)
+
+enum class QuakeKind { Input, Output, Error }

@@ -561,7 +561,7 @@ Legend: **ported** = same key, same intent, implemented · **adapted** = same in
 | `Super+Ctrl+Tab` | Former workspace | Toggle last workspace | deferred |
 | `Super+S` | Scratchpad | Scratchpad window | deferred |
 | `Super+Alt+S` | Move window to scratchpad | Move to scratchpad | deferred |
-| `Super+grave` | Quake console | Quake console | deferred |
+| `Super+grave` | Quake console | Quake console: a shell over the desktop | ported |
 | `Super+Shift+grave` | Move window to Quake | Move to Quake | deferred |
 | `Super+wheel` | Scroll workspaces | Scroll workspaces | deferred |
 

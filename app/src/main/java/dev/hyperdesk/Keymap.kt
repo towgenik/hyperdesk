@@ -54,6 +54,7 @@ object Keymap {
     const val REGION_SCREENSHOT = "region-screenshot"
     const val NIGHT_LIGHT = "night-light"
     const val OVERVIEW = "overview"
+    const val QUAKE = "quake"
     const val QUICK = "quick-settings"
     const val FLOAT = "float"
     const val LAYOUT = "layout"
@@ -123,6 +124,7 @@ object Keymap {
         }
 
         // ---- panels, style and toggles ----
+        add(KeyBinding(KeyEvent.KEYCODE_GRAVE, QUAKE, "Quake console"))
         add(KeyBinding(KeyEvent.KEYCODE_A, QUICK, "Quick settings"))
         add(KeyBinding(KeyEvent.KEYCODE_COMMA, NOTIFICATIONS, "Notifications"))
         add(KeyBinding(KeyEvent.KEYCODE_COMMA, CLEAR_NOTIFICATIONS, "Clear notifications", shift = true))

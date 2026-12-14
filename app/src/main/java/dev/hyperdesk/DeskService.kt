@@ -193,6 +193,35 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         }
         if (down) metaAlone = false
 
+        // The Quake console owns the keyboard while it is open: Esc closes it, Super+grave toggles it,
+        // and everything else is typing for its command line.
+        if (d.quakeOpen) {
+            if (code == KeyEvent.KEYCODE_ESCAPE) {
+                if (down) d.hideQuake()
+                return true
+            }
+            if (code == KeyEvent.KEYCODE_GRAVE && event.isMetaPressed &&
+                !event.isShiftPressed && !event.isCtrlPressed && !event.isAltPressed
+            ) {
+                if (down) {
+                    consumedKey = code
+                    if (event.repeatCount == 0) d.toggleQuake()
+                }
+                return true
+            }
+            if (down) {
+                when (code) {
+                    KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.quakeSubmit(); return true }
+                    KeyEvent.KEYCODE_DPAD_UP -> { d.quakeHistory(-1); return true }
+                    KeyEvent.KEYCODE_DPAD_DOWN -> { d.quakeHistory(1); return true }
+                }
+                if (code == KeyEvent.KEYCODE_L && event.isCtrlPressed) { d.quakeClear(); return true }
+            }
+            // Other desktop shortcuts would open their panels over the console: keep them for the console.
+            if (Keymap.match(event) != null) return true
+            return false
+        }
+
         // Alt+Tab: Tab steps while Alt is held, releasing Alt switches, Esc cancels. (Super+Alt+Tab is the overview.)
         if (code == KeyEvent.KEYCODE_TAB && event.isAltPressed && !event.isMetaPressed) {
             if (down) d.switchNext(event.isShiftPressed)

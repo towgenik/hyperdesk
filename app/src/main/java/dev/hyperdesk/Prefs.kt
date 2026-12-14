@@ -85,6 +85,11 @@ object Prefs {
         set(v) = sp.edit().putBoolean("onboarded", v).apply()
 
 
+    /** Recent Quake console commands, oldest first. */
+    var shellHistory: List<String>
+        get() = (sp.getString("shellHistory", "") ?: "").split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit().putString("shellHistory", v.joinToString("\n")).apply()
+
     /** The chosen desktop theme: an Omarchy theme id, or "dynamic" for the OS palette. */
     var themeName: String
         get() = sp.getString("themeName", Themes.DEFAULT) ?: Themes.DEFAULT
