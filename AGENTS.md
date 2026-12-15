@@ -104,6 +104,32 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-15 - Heads-up Wireless ADB pairing, Shizuku bridge, Quick Settings tile
+
+Committed and pushed on `experimental`:
+
+- **Effortless heads-up pairing** (`PairingService.kt`, `Adb.kt`, `MainActivity.kt`, `AndroidManifest.xml`):
+  event-driven `adb_pairing` heads-up notification (`RemoteInput`) triggered instantaneously by
+  `Adb.onPairingFound` (verifying `isPortListening` and host match — no polling, no `PairingReceiver`, no
+  split screen needed); deep-links straight to Wireless debugging (`toggle_adb_wireless` on HyperOS, QS
+  tile preferences elsewhere) and requests `POST_NOTIFICATIONS` + `NEARBY_WIFI_DEVICES` (SDK 36) /
+  `ACCESS_LOCAL_NETWORK` (SDK 37). Removed redundant `Helper & ADB` settings toggles (`AdbOffline` hotspot,
+  Classic TCP toggle, phantom-kill toggle).
+- **Zero-dep Shizuku / Shizuku-Next bridge** (`ShizukuBridge.kt`, `BinderContainer.java`, `aidl/moe/shizuku/server/*.aidl`):
+  push-driven `ShizukuBridgeProvider` (`dev.hyperdesk.shizuku`), optional 1-tap authorization and provisioning/helper
+  start fast-path in `Adb.kt` and `MainActivity.kt` with zero external Gradle dependencies.
+- **Wireless ADB reliability** (`Adb.kt`, `AdbSupport.kt`, `WirelessPortFinder.kt`, `AdbSupportTest.kt`):
+  boot-scoped port caching, `service.adb.tls.port` / loopback probe fast-path, Android 17 (`SDK 37`)
+  debug-switch redaction handling, serialized mDNS pairing/connect resolution with ref-counted
+  `watchPairingPort`/`stopWatching`, and exponential retry backoff.
+- **Hardening & Quick Settings** (`MainActivity.kt`, `DeskTileService.kt`, `BootReceiver.kt`, `DeskService.kt`):
+  "Hide Developer options" toggle under Behaviour (with dynamically enabled `BootReceiver`), and Quick
+  Settings tile to pause/resume `DeskService` while preserving other accessibility services.
+
+Verified: `:app:testDebugUnitTest` (including `AdbSupportTest`), `:app:assembleDebug` with JDK 17, and
+installed/launched on `af3c5db2`.
+Still open: on-device UI walkthrough of the heads-up pairing notification and Shizuku-Next handoff.
+
 ### 2026-12-15 - Touchpad overhaul, Omarchy UI parity, nav hotkeys, dynamic light themes, adaptive icons
 
 Committed and pushed on `experimental`:
