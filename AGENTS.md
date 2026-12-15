@@ -104,6 +104,20 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-15 - Streamlined 2-step setup guide and Dynamic default theme
+
+Committed and pushed on `experimental`:
+
+- **2-step setup guide** (`MainActivity.kt`, `PairingService.kt`, `README.md`): collapsed the 4-step guide
+  into **Set up** → **Start using** with a Shizuku 1-tap card, compact Wi-Fi/Developer options prerequisites,
+  numbered heads-up pairing steps, a single **Other ways to pair** disclosure, auto-advance + `guide_ready`
+  handoff from `PairingService`, and updated quick-start shortcuts/tips (`Keymap.kt`-aligned).
+- **Dynamic default theme** (`Themes.kt`, `Ui.kt`, `MainActivity.kt`, `scripts/gen-themes.py`, `ThemesTest.kt`):
+  changed `Themes.DEFAULT` to `Themes.DYNAMIC` (with `Themes.FALLBACK = "tokyo-night"` for context-free init)
+  and synced system bar contrast via `LaunchedEffect(C.dark)` inside `DeskTheme`.
+
+Verified: `:app:testDebugUnitTest` (9 suites, 94 tests), `:app:assembleDebug` with JDK 17, and installed/verified on `af3c5db2`.
+
 ### 2026-12-15 - Heads-up Wireless ADB pairing, Shizuku bridge, Quick Settings tile
 
 Committed and pushed on `experimental`:
