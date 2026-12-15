@@ -104,6 +104,31 @@ real multi-display behaviour need a physical phone.
 Keep this current: after a chunk of work, add a short entry here (what changed, what was verified, what is
 still open) so a fresh context can pick it up. Details live in `docs/DESKTOP.md` and the git history.
 
+### 2026-12-15 - Touchpad overhaul, Omarchy UI parity, nav hotkeys, dynamic light themes, adaptive icons
+
+Committed and pushed on `experimental`:
+
+- **Touchpad & Landscape split keyboard** (`TouchpadActivity.kt`, `LandscapeKeyboard.kt`, `TouchpadMath.kt`):
+  continuous sensitivity/scroll sliders, acceleration curve, natural & inertial scroll, multi-finger tap/drag,
+  pinch-to-zoom, edge swipes, haptics, landscape keyboard + right-hand trackpad (plus full-width `Pad` mode
+  and taller thumb mouse buttons), buttonless OLED Blackout with corner wake, and Bayer 4×4 pixel-dither
+  feedback.
+- **Omarchy parity & Settings** (`MainActivity.kt`, `TouchpadActivity.kt`): sharp `0dp` monospace UI,
+  inline titled separators, no rounded cards.
+- **Desktop navigation, rules & fixes** (`Desk.kt`, `DeskService.kt`, `Keymap.kt`, `Rules.kt`,
+  `LayoutEngine.kt`, `ShellServer.kt`, `Ui.kt`): `Super+Backspace` Back, `Super+H` Home,
+  `Super+Ctrl+Tab` Overview, grouped multi-chord shortcut lists (`Super+K` / Settings), per-app DPI & max-width
+  rules, fixed tiled window resizing bounds and cross-display moves, and idle CPU/battery reductions.
+- **Dynamic Material You theme** (`Themes.kt`): fixed Android `system_*` shade mapping so Light/Dark
+  Dynamic themes render accurate palettes (`ThemesTest.kt`).
+- **Light & Dark adaptive icons** (`AppIcon.kt`, `AndroidManifest.xml`, `mipmap-*`): explicit
+  `.LauncherLight` / `.LauncherDark` `<activity-alias>` switching triggered by `DeskService` configuration
+  changes and `Prefs.iconMode` (`Auto | Light | Dark` in Settings → Look), solving Xiaomi HyperOS ignoring
+  `-night` icon qualifiers.
+
+Verified: `:app:testDebugUnitTest`, `:app:assembleDebug`, and on-device testing on `af3c5db2` (including
+HyperOS home screen icon switching across Light/Dark UI modes).
+
 ### 2026-12-14 - Sprint 6: animations, arrangeable bar, resize policy
 
 Merged into `experimental` (3 commits, not pushed yet):
