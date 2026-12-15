@@ -372,4 +372,64 @@ class LayoutEngineTest {
             assertTrue("$mw x $mh: $b inside $tile", b.left >= tile.left && b.top >= tile.top && b.right <= tile.right && b.bottom <= tile.bottom)
         }
     }
+
+    // ---- per-window maxWidth redistribution -------------------------------------------------------
+
+    @Test fun singleNarrowWindowIsCentred() {
+        for (kind in listOf(LayoutKind.Dwindle, LayoutKind.MasterStack, LayoutKind.Grid, LayoutKind.Monocle)) {
+            assertEquals(
+                "$kind",
+                listOf(Box(660, 0, 1260, 1080)),
+                LayoutEngine.layout(kind, area, 1, maxWidths = listOf(600)),
+            )
+        }
+    }
+
+    @Test fun siblingFillsLeftoverWidthWhenFirstWindowIsNarrow() {
+        for (kind in listOf(LayoutKind.Dwindle, LayoutKind.MasterStack, LayoutKind.Grid)) {
+            assertEquals(
+                "$kind",
+                listOf(Box(6, 6, 606, 1074), Box(611, 6, 1914, 1074)),
+                LayoutEngine.layout(kind, area, 2, gap = 5, outerGap = 6, maxWidths = listOf(600, 0)),
+            )
+        }
+    }
+
+    @Test fun siblingFillsLeftoverWidthWhenSecondWindowIsNarrow() {
+        for (kind in listOf(LayoutKind.Dwindle, LayoutKind.MasterStack, LayoutKind.Grid)) {
+            assertEquals(
+                "$kind",
+                listOf(Box(6, 6, 1309, 1074), Box(1314, 6, 1914, 1074)),
+                LayoutEngine.layout(kind, area, 2, gap = 5, outerGap = 6, maxWidths = listOf(0, 600)),
+            )
+        }
+    }
+
+    @Test fun twoNarrowWindowsPackSideBySideCentred() {
+        for (kind in listOf(LayoutKind.Dwindle, LayoutKind.MasterStack, LayoutKind.Grid)) {
+            val boxes = LayoutEngine.layout(kind, area, 2, gap = 10, outerGap = 0, maxWidths = listOf(600, 600))
+            assertEquals("$kind", listOf(Box(355, 0, 955, 1080), Box(965, 0, 1565, 1080)), boxes)
+        }
+    }
+
+    @Test fun threeDwindleWindowsGiveLeftoverWidthToStack() {
+        val boxes = LayoutEngine.layout(LayoutKind.Dwindle, area, 3, gap = 10, outerGap = 0, maxWidths = listOf(600, 0, 0))
+        // Window 0 is 600px wide, so the remaining 1310x1080 splits horizontally along its longer side.
+        assertEquals(
+            listOf(Box(0, 0, 600, 1080), Box(610, 0, 1260, 1080), Box(1270, 0, 1920, 1080)),
+            boxes,
+        )
+    }
+
+    @Test fun dwindleRespectsRatioAndStaysInBounds() {
+        val boxes70 = LayoutEngine.layout(LayoutKind.Dwindle, area, 2, ratio = 0.7f, gap = 10, outerGap = 0)
+        // (1920 - 10) * 0.7 = 1337
+        assertEquals(listOf(Box(0, 0, 1337, 1080), Box(1347, 0, 1920, 1080)), boxes70)
+        assertTiles(boxes70, area)
+
+        val boxes25 = LayoutEngine.layout(LayoutKind.Dwindle, area, 3, ratio = 0.25f, gap = 10, outerGap = 6)
+        assertEquals(3, boxes25.size)
+        assertTiles(boxes25, area)
+        boxes25.forEach { assertTrue(it.left >= 6 && it.top >= 6 && it.right <= 1914 && it.bottom <= 1074) }
+    }
 }

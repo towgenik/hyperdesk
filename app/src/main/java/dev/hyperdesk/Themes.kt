@@ -37,7 +37,7 @@ data class Theme(
  */
 object Themes {
     const val DYNAMIC = "dynamic"
-    const val DEFAULT = "white"
+    const val DEFAULT = "tokyo-night"
 
     val all: List<Theme> = listOf(
         Theme(
@@ -216,40 +216,61 @@ object Themes {
     /**
      * Android's own palette: the Material You tonal palettes from the framework, in the system's
      * current light or dark mode. Falls back to the default theme on a phone without them.
+     *
+     * Note: Android's `system_*_N` resources use inverted shade numbering (`N = (100 - tone) * 10`,
+     * where `_0` is pure white / tone 100 and `_1000` is pure black / tone 0).
      */
     fun dynamic(ctx: Context): Theme {
         val night = (ctx.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
         fun c(id: Int): Int = try { ctx.resources.getColor(id, ctx.theme) } catch (_: Exception) { 0xFF1A1B26.toInt() }
-        fun a(alpha: Int, col: Int) = ((alpha shl 24) or (col and 0xFFFFFF)).toLong()
-        val n1 = { t: Int -> when (t) {
-            0 -> c(android.R.color.system_neutral1_0); 10 -> c(android.R.color.system_neutral1_100)
-            20 -> c(android.R.color.system_neutral1_200); 30 -> c(android.R.color.system_neutral1_300)
-            50 -> c(android.R.color.system_neutral1_500); 90 -> c(android.R.color.system_neutral1_900)
-            95 -> c(android.R.color.system_neutral1_1000); else -> c(android.R.color.system_neutral1_1000)
+        val n1: (Int) -> Int = { t -> when (t) {
+            0 -> c(android.R.color.system_neutral1_1000)
+            10 -> c(android.R.color.system_neutral1_900)
+            20 -> c(android.R.color.system_neutral1_800)
+            30 -> c(android.R.color.system_neutral1_700)
+            50 -> c(android.R.color.system_neutral1_500)
+            90 -> c(android.R.color.system_neutral1_100)
+            95 -> c(android.R.color.system_neutral1_50)
+            99 -> c(android.R.color.system_neutral1_10)
+            else -> c(android.R.color.system_neutral1_0)
         } }
-        val n2 = { t: Int -> when (t) {
-            30 -> c(android.R.color.system_neutral2_300); 90 -> c(android.R.color.system_neutral2_900)
+        val n2: (Int) -> Int = { t -> when (t) {
+            30 -> c(android.R.color.system_neutral2_700)
+            90 -> c(android.R.color.system_neutral2_100)
+            95 -> c(android.R.color.system_neutral2_50)
             else -> c(android.R.color.system_neutral2_500)
         } }
-        val a1 = { t: Int -> when (t) {
-            40 -> c(android.R.color.system_accent1_400); 80 -> c(android.R.color.system_accent1_800)
+        val a1: (Int) -> Int = { t -> when (t) {
+            40 -> c(android.R.color.system_accent1_600)
+            80 -> c(android.R.color.system_accent1_200)
             else -> c(android.R.color.system_accent1_500)
         } }
-        val text = if (night) n1(90) else n1(10)
+        return buildDynamic(night, n1, n2, a1)
+    }
+
+    internal fun buildDynamic(
+        night: Boolean,
+        n1: (Int) -> Int,
+        n2: (Int) -> Int,
+        a1: (Int) -> Int,
+    ): Theme {
+        fun u(col: Int): Long = col.toLong() and 0xFFFFFFFFL
+        fun a(alpha: Int, col: Int): Long = (((alpha and 0xFF).toLong() shl 24) or (col.toLong() and 0xFFFFFFL))
+        val textInt = if (night) n1(90) else n1(10)
         return Theme(
             DYNAMIC, "Dynamic", dark = night,
-            bg = (if (night) n1(10) else n1(95)).toLong(),
-            bar = (if (night) n1(10) else n1(95)).toLong(),
-            surface = (if (night) n1(20) else n1(95)).toLong(),
-            card = (if (night) n1(20) else n1(95)).toLong(),
-            code = (if (night) n1(0) else n2(90)).toLong(),
-            field = (if (night) n2(30) else n2(90)).toLong(),
-            hover = a(0x14, text), active = a(0x28, text), stroke = a(0x26, text),
-            tip = (if (night) n1(20) else n1(95)).toLong(),
-            preview = (if (night) n1(20) else n2(90)).toLong(),
-            accent = a1(if (night) 80 else 40).toLong(),
-            text = text.toLong(),
-            dim = n1(50).toLong(),
+            bg = u(if (night) n1(10) else n1(99)),
+            bar = u(if (night) n1(10) else n1(95)),
+            surface = u(if (night) n1(20) else n1(95)),
+            card = u(if (night) n1(20) else n1(95)),
+            code = u(if (night) n1(0) else n2(95)),
+            field = u(if (night) n2(30) else n2(90)),
+            hover = a(0x14, textInt), active = a(0x28, textInt), stroke = a(0x26, textInt),
+            tip = u(if (night) n1(20) else n1(95)),
+            preview = u(if (night) n1(20) else n2(90)),
+            accent = u(a1(if (night) 80 else 40)),
+            text = u(textInt),
+            dim = u(n1(50)),
             danger = (if (night) 0xFFFF7A7AL else 0xFFB3261EL),
             ok = (if (night) 0xFF4ADE80L else 0xFF16A34AL),
         )

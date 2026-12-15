@@ -32,8 +32,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.animation.core.animateDpAsState
@@ -46,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -72,7 +69,13 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlin.math.roundToInt
 
 object Sys {
     private val FLAGS = listOf("force_desktop_mode_on_external_displays", "enable_freeform_support", "force_resizable_activities")
@@ -162,6 +165,7 @@ class MainActivity : ComponentActivity() {
     /** Bumped after an import so the settings rows re-read [Prefs]. */
     private var configVersion by mutableStateOf(0)
     private var configStatus by mutableStateOf("")
+    private var foreground by mutableStateOf(false)
     private val exportConfig = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri == null) return@registerForActivityResult
         configStatus = try {
@@ -190,6 +194,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Prefs.init(this)
+        C.apply(this)
+        AppIcon.sync(this)
         window.decorView.postDelayed({ Sys.ensureServiceBound(this) }, 2500)
         // Someone who already has everything working does not need the guide.
         if (!Prefs.onboarded && Sys.canWrite(this) && Sys.flagsOn(this) && Sys.serviceOn(this) && ShellClient.connected) Prefs.onboarded = true
@@ -225,10 +231,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        foreground = true
         Adb.watchPairingPort(this)
     }
 
     override fun onStop() {
+        foreground = false
         Adb.stopWatching(this)
         super.onStop()
     }
@@ -243,6 +251,7 @@ class MainActivity : ComponentActivity() {
         var autoMouse by remember(configVersion) { mutableStateOf(Prefs.autoMouse) }
         var panelOff by remember(configVersion) { mutableStateOf(Prefs.panelOff) }
         var wallpaper by remember(configVersion) { mutableStateOf(Prefs.wallpaper) }
+        var iconMode by remember(configVersion) { mutableStateOf(Prefs.iconMode) }
         var themeId by remember(configVersion) { mutableStateOf(Prefs.themeName) }
         var tiling by remember(configVersion) { mutableStateOf(Prefs.tiling) }
         var reduceMotion by remember(configVersion) { mutableStateOf(Prefs.reduceMotion) }
@@ -254,6 +263,21 @@ class MainActivity : ComponentActivity() {
         onPhotoPicked = { wallpaper = -1; photoVersion++ }
         val photoPreview = remember(photoVersion, configVersion, C.dark) { if (Wallpaper.photo.exists()) Wallpaper.render(480, 200, -1).asImageBitmap() else null }
         var autoTouchpad by remember(configVersion) { mutableStateOf(Prefs.autoTouchpad) }
+        var touchpadSensitivity by remember(configVersion) { mutableStateOf(Prefs.touchpadSensitivity) }
+        var touchpadScrollSpeed by remember(configVersion) { mutableStateOf(Prefs.touchpadScrollSpeed) }
+        var touchpadAccel by remember(configVersion) { mutableStateOf(Prefs.touchpadAccel) }
+        var touchpadNaturalScroll by remember(configVersion) { mutableStateOf(Prefs.touchpadNaturalScroll) }
+        var touchpadInertia by remember(configVersion) { mutableStateOf(Prefs.touchpadInertia) }
+        var touchpadTapClick by remember(configVersion) { mutableStateOf(Prefs.touchpadTapClick) }
+        var touchpadThreeFingerDrag by remember(configVersion) { mutableStateOf(Prefs.touchpadThreeFingerDrag) }
+        var touchpadHaptics by remember(configVersion) { mutableStateOf(Prefs.touchpadHaptics) }
+        var touchpadDefaultOled by remember(configVersion) { mutableStateOf(Prefs.touchpadDefaultOled) }
+        var touchpadDimBrightness by remember(configVersion) { mutableStateOf(Prefs.touchpadDimBrightness) }
+        var touchpadIdleBlackout by remember(configVersion) { mutableStateOf(Prefs.touchpadIdleBlackout) }
+        var touchpadTouchGlow by remember(configVersion) { mutableStateOf(Prefs.touchpadTouchGlow) }
+        var touchpadKeepAwake by remember(configVersion) { mutableStateOf(Prefs.touchpadKeepAwake) }
+        var touchpadPinchZoom by remember(configVersion) { mutableStateOf(Prefs.touchpadPinchZoom) }
+        var touchpadEdgeSwipes by remember(configVersion) { mutableStateOf(Prefs.touchpadEdgeSwipes) }
         var autoKeyboard by remember(configVersion) { mutableStateOf(Prefs.autoKeyboard) }
         var notifications by remember(configVersion) { mutableStateOf(Prefs.notifications) }
         var userRules by remember(configVersion) { mutableStateOf(Prefs.rules) }
@@ -266,14 +290,15 @@ class MainActivity : ComponentActivity() {
         var port by remember { mutableStateOf("") }
         val canWrite = Sys.canWrite(this)
 
-        LaunchedEffect(Unit) {
+        LaunchedEffect(foreground) {
+            if (!foreground) return@LaunchedEffect
             while (true) {
                 flags = Sys.flagsOn(this@MainActivity)
                 service = Sys.serviceOn(this@MainActivity)
                 monitor = Sys.monitor(this@MainActivity)?.let { d -> "${d.name} · ${d.mode.physicalWidth}×${d.mode.physicalHeight}" }
                 helper = ShellClient.connected
                 running = DeskService.instance != null
-                delay(1000)
+                delay(2500)
             }
         }
         // Android picks a new pairing port every time its pairing dialog opens; fill it in when we see it.
@@ -292,20 +317,22 @@ class MainActivity : ComponentActivity() {
 
         Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Label("HyperDesk", 28.sp, C.text, FontWeight.SemiBold)
-                        Label("A desktop on your external monitor", 14.sp, C.dim)
+                        Label("HyperDesk", 22.sp, C.text, FontWeight.Bold, mono = true)
+                        Label("A desktop on your external monitor", 12.sp, C.dim)
                     }
                     Pill("Setup guide") { showGuide = true }
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
                     val ready = monitor != null && flags && service && running && helper
                     Box(
-                        Modifier.clip(CircleShape).background(if (ready) Color(0x334ADE80) else C.field).padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) { Label(if (ready) "Running" else if (monitor == null) "No monitor" else "Setup needed", 12.sp, if (ready) C.ok else C.dim, FontWeight.Medium) }
+                        Modifier.background(if (ready) C.code else C.field)
+                            .border(1.dp, if (ready) C.ok else C.stroke)
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Label(if (ready) "Running" else if (monitor == null) "No monitor" else "Setup needed", 11.sp, if (ready) C.ok else C.dim, FontWeight.Medium, mono = true) }
                 }
 
                 Card("Status") {
@@ -315,7 +342,7 @@ class MainActivity : ComponentActivity() {
                     }
                     // "On" in Android's settings is not the same as actually running: check the live service too.
                     val live = service && running
-                    StatusRow("Taskbar service", if (live) "Running" else if (service) "Switched on but not running" else "Off", live) {
+                    StatusRow("Desktop service", if (live) "Running" else if (service) "Switched on but not running" else "Off", live) {
                         if (!live) Pill(if (service && canWrite) "Restart" else if (canWrite) "Turn on" else "Open settings", accent = true) {
                             when {
                                 service && canWrite -> Sys.ensureServiceBound(this@MainActivity)
@@ -337,7 +364,7 @@ class MainActivity : ComponentActivity() {
                     if (Adb.status.isNotEmpty() && !helper) Label(Adb.status, 13.sp, C.accent, maxLines = 4)
                     if (!helper && (showPair || Adb.pairingPort > 0)) {
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.code).padding(14.dp),
+                            Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Label("Pair once", 14.sp, C.text, FontWeight.Medium)
@@ -463,14 +490,14 @@ class MainActivity : ComponentActivity() {
                     }
                     if (rulePick) {
                         Column(
-                            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.code).padding(12.dp),
+                            Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Box(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.field).padding(horizontal = 12.dp, vertical = 11.dp)) {
-                                if (ruleQuery.isEmpty()) Label("Search apps", 14.sp, C.dim)
+                            Box(Modifier.fillMaxWidth().background(C.field).border(1.dp, C.stroke).padding(horizontal = 10.dp, vertical = 9.dp)) {
+                                if (ruleQuery.isEmpty()) Label("Search apps", 13.sp, C.dim, mono = true)
                                 BasicTextField(
                                     ruleQuery, { ruleQuery = it }, Modifier.fillMaxWidth(), singleLine = true,
-                                    textStyle = TextStyle(color = C.text, fontSize = 14.sp), cursorBrush = SolidColor(C.accent),
+                                    textStyle = TextStyle(color = C.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace), cursorBrush = SolidColor(C.accent),
                                 )
                             }
                             val hits = installed.filter {
@@ -515,6 +542,87 @@ class MainActivity : ComponentActivity() {
                     Toggle("Keyboard on demand", "Off by default: picking a text field on the monitor brings up the phone's keyboard when no keyboard is attached.", autoKeyboard) {
                         autoKeyboard = it; Prefs.autoKeyboard = it
                     }
+
+                    SubSection("Pointer & scrolling")
+                    SliderRow(
+                        "Mouse sensitivity",
+                        touchpadSensitivity,
+                        TouchpadMath.MIN_SENSITIVITY..TouchpadMath.MAX_SENSITIVITY,
+                        default = 100,
+                    ) {
+                        touchpadSensitivity = it
+                        Prefs.touchpadSensitivity = it
+                    }
+                    SliderRow(
+                        "Scroll speed",
+                        touchpadScrollSpeed,
+                        TouchpadMath.MIN_SCROLL_SPEED..TouchpadMath.MAX_SCROLL_SPEED,
+                        default = 100,
+                    ) {
+                        touchpadScrollSpeed = it
+                        Prefs.touchpadScrollSpeed = it
+                    }
+                    Toggle("Pointer acceleration", "Extra precision for small moves, fast travel on quick flicks.", touchpadAccel) {
+                        touchpadAccel = it; Prefs.touchpadAccel = it
+                    }
+                    Toggle("Natural scrolling", "Content moves in the same direction as your fingers.", touchpadNaturalScroll) {
+                        touchpadNaturalScroll = it; Prefs.touchpadNaturalScroll = it
+                    }
+                    Toggle("Inertial scrolling", "Momentum glide after a two-finger flick; touch to stop.", touchpadInertia) {
+                        touchpadInertia = it; Prefs.touchpadInertia = it
+                    }
+
+                    SubSection("Gestures & feedback")
+                    Toggle("Tap to click", "Single-finger tap clicks, two-finger tap right-clicks, three-finger tap middle-clicks.", touchpadTapClick) {
+                        touchpadTapClick = it; Prefs.touchpadTapClick = it
+                    }
+                    Toggle("Three-finger drag", "Drag windows and text with three fingers (moves desktop swipes to four fingers).", touchpadThreeFingerDrag) {
+                        touchpadThreeFingerDrag = it; Prefs.touchpadThreeFingerDrag = it
+                    }
+                    Toggle("Pinch to zoom", "Two-finger pinch or spread zooms inside apps (Ctrl+- / Ctrl+=).", touchpadPinchZoom) {
+                        touchpadPinchZoom = it; Prefs.touchpadPinchZoom = it
+                    }
+                    Toggle("Edge swipes", "Swipe inward from the left bezel for Back, or right bezel for Quick Settings.", touchpadEdgeSwipes) {
+                        touchpadEdgeSwipes = it; Prefs.touchpadEdgeSwipes = it
+                    }
+                    Toggle("Haptic feedback", "Subtle micro-pulses for clicks, workspace switches, and zoom.", touchpadHaptics) {
+                        touchpadHaptics = it; Prefs.touchpadHaptics = it
+                    }
+
+                    SubSection("OLED display & battery")
+                    Label("Default mode on open", 15.sp, C.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((mode, label) in listOf(0 to "Normal", 1 to "Dim", 2 to "Blackout")) {
+                            Pill(label, accent = touchpadDefaultOled == mode) {
+                                touchpadDefaultOled = mode
+                                Prefs.touchpadDefaultOled = mode
+                            }
+                        }
+                    }
+                    SliderRow(
+                        "Dim brightness",
+                        touchpadDimBrightness,
+                        1..50,
+                        default = 3,
+                    ) {
+                        touchpadDimBrightness = it
+                        Prefs.touchpadDimBrightness = it
+                    }
+                    Label("Auto-blackout when idle", 15.sp, C.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((secs, label) in listOf(0 to "Off", 15 to "15s", 30 to "30s", 60 to "60s")) {
+                            Pill(label, accent = touchpadIdleBlackout == secs) {
+                                touchpadIdleBlackout = secs
+                                Prefs.touchpadIdleBlackout = secs
+                            }
+                        }
+                    }
+                    Toggle("Pixel dither", "Show an animated pixel-dither ripple and trail under fingers on the pad.", touchpadTouchGlow) {
+                        touchpadTouchGlow = it; Prefs.touchpadTouchGlow = it
+                    }
+                    Toggle("Keep screen awake", "Prevent the phone from sleeping while the touchpad is open.", touchpadKeepAwake) {
+                        touchpadKeepAwake = it; Prefs.touchpadKeepAwake = it
+                    }
                 }
 
                 Card("Look") {
@@ -526,9 +634,22 @@ class MainActivity : ComponentActivity() {
                         // The desktop background follows the theme; it caches its bitmap.
                         DeskService.instance?.desk?.decor?.reloadWallpaper()
                     }
+                    Label("App icon", 15.sp, C.text)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((mode, label) in listOf(
+                            Prefs.ICON_AUTO to "Auto",
+                            Prefs.ICON_LIGHT to "Light",
+                            Prefs.ICON_DARK to "Dark",
+                        )) {
+                            Pill(label, accent = iconMode == mode) {
+                                iconMode = mode
+                                Prefs.iconMode = mode
+                                AppIcon.sync(this@MainActivity)
+                            }
+                        }
+                    }
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        val shape = RoundedCornerShape(12.dp)
-                        Box(Modifier.width(150.dp).aspectRatio(2.4f).clip(shape).background(C.field).border(2.dp, if (wallpaper == -1) C.accent else C.stroke, shape)
+                        Box(Modifier.width(150.dp).aspectRatio(2.4f).background(C.field).border(if (wallpaper == -1) 2.dp else 1.dp, if (wallpaper == -1) C.accent else C.stroke)
                             .mouseClick { if (photoPreview != null && wallpaper != -1) { wallpaper = -1; Prefs.wallpaper = -1; DeskService.instance?.desk?.decor?.reloadWallpaper() } else pickPhoto.launch("image/*") },
                             contentAlignment = Alignment.Center,
                         ) {
@@ -617,7 +738,7 @@ class MainActivity : ComponentActivity() {
     ) {
         var draft by remember(pkg) { mutableStateOf(start) }
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.code).padding(14.dp),
+            Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Label(Apps.get(this@MainActivity, pkg)?.label ?: pkg, 15.sp, C.text, FontWeight.Medium)
@@ -637,6 +758,24 @@ class MainActivity : ComponentActivity() {
                 draft = draft.copy(remember = it)
             }
             Toggle("Maximize on open", "Fills the desk area.", draft.maximize) { draft = draft.copy(maximize = it) }
+            Label("Max width", 13.sp, C.dim)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val offMax = if (Rules.hasShippedMaxWidth(pkg)) -1 else 0
+                Pill("Off", accent = draft.maxWidth <= 0) { draft = draft.copy(maxWidth = offMax) }
+                Pill("Phone", accent = draft.maxWidth == 420) { draft = draft.copy(maxWidth = 420) }
+                for (w in listOf(540, 640, 800, 1000)) {
+                    Pill("${w}dp", accent = draft.maxWidth == w) { draft = draft.copy(maxWidth = w) }
+                }
+            }
+            Label("Density (DPI)", 13.sp, C.dim)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Auto", accent = draft.dpi == 0) { draft = draft.copy(dpi = 0) }
+                for (d in listOf(160, 200, 240, 280, 320, 400, 480)) {
+                    Pill("$d", accent = draft.dpi == d) { draft = draft.copy(dpi = d) }
+                }
+                Pill("Phone", accent = draft.dpi == -1) { draft = draft.copy(dpi = -1) }
+            }
+            Label("Per-app DPI fixes broken scaling in tablet/React Native apps; Max width keeps portrait-only apps narrow.", 12.sp, C.dim)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill("Save", accent = true) { onSave(draft) }
                 Pill("Cancel") { onClose() }
@@ -652,54 +791,92 @@ class MainActivity : ComponentActivity() {
         var overrides by remember { mutableStateOf(Keymap.overrides()) }
         var recording by remember { mutableStateOf<KeyBinding?>(null) }
         val defaults = remember { Keymap.bindings.associateBy { it.id } }
-        val rows = remember(overrides) { Keymap.effective() }
+        val groups = remember(overrides) { Keymap.grouped(Keymap.effective()) }
         BackHandler {
             if (recording != null) recording = null else showKeys = false
         }
         Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
             Column(
-                Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(22.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+                Modifier.widthIn(max = 760.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Label("Keyboard shortcuts", 28.sp, C.text, FontWeight.SemiBold)
-                        Label("Tap a shortcut to record a new one. Super+K shows the list on the monitor.", 14.sp, C.dim, maxLines = 2)
+                        Label("Keyboard shortcuts", 22.sp, C.text, FontWeight.Bold, mono = true)
+                        Label("Tap a shortcut to record a new one. Super+K shows the list on the monitor.", 12.sp, C.dim, maxLines = 2)
                     }
                     if (overrides.isNotEmpty()) {
                         Pill("Reset all") { Keymap.resetOverrides(); overrides = Keymap.overrides() }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                     }
                     Pill("Done", accent = true) { showKeys = false }
                 }
                 Card("Actions") {
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        rows.forEach { b ->
-                            val changed = b.id in overrides
-                            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                                // The reset sits outside the clickable row so a tap on it does not also open the recorder.
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        groups.forEach { g ->
+                            val multi = g.bindings.size + g.extraLabels.size > 1
+                            @Composable
+                            fun ChordChips() {
                                 Row(
-                                    Modifier.weight(1f).mouseClick { recording = b }
-                                        .padding(horizontal = 4.dp, vertical = 8.dp),
+                                    if (multi) Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()) else Modifier,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    g.bindings.forEach { b ->
+                                        val changed = b.id in overrides
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Box(
+                                                Modifier.background(if (changed) C.accent else C.code)
+                                                    .border(1.dp, if (changed) C.accent else C.stroke)
+                                                    .mouseClick { recording = b }
+                                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                                            ) {
+                                                Label(Keymap.label(b), 12.sp, if (changed) C.onAccent else C.text, FontWeight.Medium, mono = true)
+                                            }
+                                            if (changed) {
+                                                Spacer(Modifier.width(3.dp))
+                                                HoverBox(Modifier.size(24.dp), onClick = {
+                                                    Keymap.resetOverride(b.id)
+                                                    overrides = Keymap.overrides()
+                                                }) { Label("×", 14.sp, C.dim) }
+                                            }
+                                        }
+                                    }
+                                    g.extraLabels.forEach { extra ->
+                                        Box(
+                                            Modifier.background(C.bg)
+                                                .border(1.dp, C.stroke)
+                                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                                        ) {
+                                            Label(extra, 12.sp, C.dim, FontWeight.Medium, mono = true)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (!multi && g.bindings.size == 1) {
+                                val b = g.bindings.first()
+                                val changed = b.id in overrides
+                                Row(
+                                    Modifier.fillMaxWidth().mouseClick { recording = b }.padding(vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(Modifier.weight(1f)) {
-                                        Label(b.title, 15.sp, C.text)
-                                        if (changed) Label("Default: ${defaults[b.id]?.let { Keymap.label(it) } ?: ""}", 12.sp, C.dim)
+                                        Label(g.title, 14.sp, C.text, mono = true)
+                                        if (changed) Label("Default: ${defaults[b.id]?.let { Keymap.label(it) } ?: ""}", 11.sp, C.dim, mono = true)
                                     }
                                     Spacer(Modifier.width(10.dp))
-                                    Box(
-                                        Modifier.clip(RoundedCornerShape(6.dp))
-                                            .background(if (changed) C.accent else C.field)
-                                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                                    ) { Label(Keymap.label(b), 12.sp, if (changed) C.onAccent else C.text, FontWeight.Medium) }
+                                    ChordChips()
                                 }
-                                if (changed) {
-                                    Spacer(Modifier.width(6.dp))
-                                    HoverBox(Modifier.size(30.dp), onClick = {
-                                        Keymap.resetOverride(b.id)
-                                        overrides = Keymap.overrides()
-                                    }) { Label("×", 18.sp, C.dim) }
+                            } else {
+                                Column(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Label(g.title, 14.sp, C.text, mono = true)
+                                    val changedList = g.bindings.filter { it.id in overrides }
+                                    if (changedList.isNotEmpty()) {
+                                        val defText = changedList.joinToString(" / ") { defaults[it.id]?.let { d -> Keymap.label(d) } ?: "" }
+                                        Label("Default: $defText", 11.sp, C.dim, mono = true)
+                                    }
+                                    ChordChips()
                                 }
                             }
                         }
@@ -731,9 +908,9 @@ class MainActivity : ComponentActivity() {
         // The scrim swallows taps so a stray click cannot reach the list behind the dialog.
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).mouseClick {}, contentAlignment = Alignment.Center) {
             Column(
-                Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(22.dp)
-                    .clip(RoundedCornerShape(18.dp)).background(C.card).border(1.dp, C.stroke, RoundedCornerShape(18.dp))
-                    .padding(22.dp)
+                Modifier.widthIn(max = 420.dp).fillMaxWidth().padding(16.dp)
+                    .background(C.bg).border(2.dp, C.accent)
+                    .padding(18.dp)
                     .onPreviewKeyEvent { e ->
                         val code = e.nativeKeyEvent.keyCode
                         if (e.type != KeyEventType.KeyDown) {
@@ -760,12 +937,12 @@ class MainActivity : ComponentActivity() {
                     .focusRequester(focus).focusable(),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                Label(b.title, 18.sp, C.text, FontWeight.SemiBold, maxLines = 2)
-                Label("Press the new shortcut.", 13.sp, C.dim)
+                Label(b.title, 17.sp, C.text, FontWeight.Bold, mono = true, maxLines = 2)
+                Label("Press the new shortcut.", 12.sp, C.dim, mono = true)
                 Box(
-                    Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.field).padding(vertical = 18.dp),
+                    Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(vertical = 16.dp),
                     contentAlignment = Alignment.Center,
-                ) { Label(held?.let { Keymap.label(it) } ?: "…", 16.sp, C.text, FontWeight.Medium) }
+                ) { Label(held?.let { Keymap.label(it) } ?: "…", 16.sp, C.text, FontWeight.Medium, mono = true) }
                 Label(
                     message ?: "Esc cancels. Back, Home, Recents, volume and media keys stay with the phone.",
                     12.sp, if (message != null) C.accent else C.dim, maxLines = 3,
@@ -818,11 +995,11 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(paired) { if (paired && step == 2) step = 3 }
 
         Box(Modifier.fillMaxSize().background(C.bg).systemBarsPadding(), contentAlignment = Alignment.TopCenter) {
-            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(22.dp)) {
+            Column(Modifier.widthIn(max = 640.dp).fillMaxSize().padding(horizontal = 14.dp, vertical = 12.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     titles.indices.forEach { i ->
                         Box(
-                            Modifier.weight(1f).height(4.dp).clip(CircleShape)
+                            Modifier.weight(1f).height(4.dp)
                                 .background(if (i == step) C.accent else if (i < step && done[i]) C.ok else if (i < step) C.dim else C.field),
                         )
                     }
@@ -837,7 +1014,7 @@ class MainActivity : ComponentActivity() {
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     when (step) {
                         0 -> {
-                            GuideTitle("Welcome to HyperDesk", "Turns an external monitor into a desktop: windows you can move and resize, a taskbar, a start menu and keyboard shortcuts.")
+                            GuideTitle("Welcome to HyperDesk", "Turns an external monitor into a tiling desktop inspired by Omarchy: workspaces, top bar, launcher and keyboard shortcuts.")
                             GuideCard {
                                 Bullet("A monitor connected to the phone's USB-C port, directly or through a dock.")
                                 Bullet("A mouse and keyboard are optional. Without them, the phone becomes the touchpad and keyboard.")
@@ -913,7 +1090,7 @@ class MainActivity : ComponentActivity() {
                                 } else {
                                     GuideStatus(canWrite, "Permission to change settings", "Permission to change settings — missing")
                                     GuideStatus(flags, "Desktop mode", "Desktop mode — off")
-                                    GuideStatus(service, "Taskbar service", "Taskbar service — not running")
+                                    GuideStatus(service, "Desktop service", "Desktop service — not running")
                                     GuideStatus(helper, "Window helper", "Window helper — not running")
                                 }
                                 GuideStatus(monitor, "Monitor connected", "No monitor connected yet")
@@ -966,23 +1143,25 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun GuideTitle(title: String, body: String) {
-        Label(title, 26.sp, C.text, FontWeight.SemiBold, maxLines = 2)
-        Label(body, 15.sp, C.dim, maxLines = 8)
+        Label(title, 22.sp, C.text, FontWeight.Bold, mono = true, maxLines = 2)
+        Label(body, 14.sp, C.dim, maxLines = 8)
     }
 
     @Composable
     private fun GuideCard(content: @Composable () -> Unit) {
-        val shape = RoundedCornerShape(16.dp)
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(C.card).border(1.dp, C.stroke, shape).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) { content() }
     }
 
     @Composable
     private fun GuideStatus(ok: Boolean, yes: String, no: String) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(22.dp).clip(CircleShape).background(if (ok) C.ok else C.field), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(20.dp).background(if (ok) C.ok else C.field).border(1.dp, if (ok) C.ok else C.stroke),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (ok) androidx.compose.foundation.Canvas(Modifier.size(11.dp)) {
                     val w = size.width
                     val h = size.height
@@ -991,39 +1170,45 @@ class MainActivity : ComponentActivity() {
                     drawLine(Color.Black, androidx.compose.ui.geometry.Offset(w * 0.38f, h * 0.9f), androidx.compose.ui.geometry.Offset(w, h * 0.1f), st, androidx.compose.ui.graphics.StrokeCap.Round)
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Label(if (ok) yes else no, 15.sp, if (ok) C.text else C.dim, if (ok) FontWeight.Medium else FontWeight.Normal, maxLines = 2)
+            Spacer(Modifier.width(10.dp))
+            Label(if (ok) yes else no, 14.sp, if (ok) C.text else C.dim, if (ok) FontWeight.Medium else FontWeight.Normal, mono = true, maxLines = 2)
         }
     }
 
     @Composable
     private fun Bullet(text: String) {
         Row {
-            Box(Modifier.padding(top = 8.dp).size(5.dp).clip(CircleShape).background(C.dim))
-            Spacer(Modifier.width(12.dp))
-            Label(text, 14.sp, C.text, maxLines = 6)
+            Box(Modifier.padding(top = 7.dp).size(5.dp).background(C.dim))
+            Spacer(Modifier.width(10.dp))
+            Label(text, 13.sp, C.text, maxLines = 6)
         }
     }
 
     @Composable
     private fun Card(title: String, content: @Composable () -> Unit) {
-        val shape = RoundedCornerShape(18.dp)
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(C.card).border(1.dp, C.stroke, shape).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Label(title.uppercase(), 11.sp, C.dim, FontWeight.SemiBold)
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Label(title.uppercase(), 11.sp, C.accent, FontWeight.Bold, mono = true)
+                Box(Modifier.weight(1f).height(1.dp).background(C.stroke))
+            }
             content()
         }
     }
 
     @Composable
     private fun Field(value: String, hint: String, modifier: Modifier, onChange: (String) -> Unit) {
-        Box(modifier.clip(RoundedCornerShape(10.dp)).background(C.field).padding(horizontal = 12.dp, vertical = 11.dp)) {
-            if (value.isEmpty()) Label(hint, 14.sp, C.dim)
+        Box(modifier.background(C.code).border(1.dp, C.stroke).padding(horizontal = 10.dp, vertical = 9.dp)) {
+            if (value.isEmpty()) Label(hint, 13.sp, C.dim, mono = true)
             BasicTextField(
                 value, onChange, Modifier.fillMaxWidth(), singleLine = true,
-                textStyle = TextStyle(color = C.text, fontSize = 14.sp, fontFamily = FontFamily.Monospace),
+                textStyle = TextStyle(color = C.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
                 cursorBrush = SolidColor(C.accent), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
             )
         }
@@ -1032,13 +1217,79 @@ class MainActivity : ComponentActivity() {
     @Composable
     private fun StatusRow(title: String, value: String, ok: Boolean, action: (@Composable () -> Unit)? = null) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(8.dp).clip(CircleShape).background(if (ok) C.ok else C.dim))
-            Spacer(Modifier.width(12.dp))
+            Box(Modifier.size(7.dp).background(if (ok) C.ok else C.dim))
+            Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Label(title, 15.sp, C.text)
-                Label(value, 13.sp, C.dim)
+                Label(title, 14.sp, C.text, mono = true)
+                Label(value, 12.sp, C.dim, mono = true)
             }
             action?.invoke()
+        }
+    }
+
+    @Composable
+    private fun SubSection(title: String) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Label(title.uppercase(), 11.sp, C.dim, FontWeight.Bold, mono = true)
+            Box(Modifier.weight(1f).height(1.dp).background(C.stroke))
+        }
+    }
+
+    @Composable
+    private fun SliderRow(
+        title: String,
+        value: Int,
+        range: IntRange,
+        default: Int,
+        unit: String = "%",
+        onChange: (Int) -> Unit,
+    ) {
+        val latestOnChange by rememberUpdatedState(onChange)
+        val fraction = ((value - range.first).toFloat() / (range.last - range.first).coerceAtLeast(1)).coerceIn(0f, 1f)
+        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Label(title, 14.sp, C.text, mono = true, modifier = Modifier.weight(1f))
+                Label("$value$unit", 13.sp, C.accent, FontWeight.Bold, mono = true)
+                Pill("−") { onChange((value - 5).coerceIn(range)) }
+                Pill("+") { onChange((value + 5).coerceIn(range)) }
+                if (value != default) Pill("Reset") { onChange(default) }
+            }
+            BoxWithConstraints(
+                Modifier
+                    .fillMaxWidth()
+                    .height(30.dp)
+                    .pointerInput(range) {
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        detectTapGestures { offset ->
+                            val f = (offset.x / widthPx).coerceIn(0f, 1f)
+                            latestOnChange((range.first + f * (range.last - range.first)).roundToInt().coerceIn(range))
+                        }
+                    }
+                    .pointerInput(range) {
+                        val widthPx = size.width.toFloat().coerceAtLeast(1f)
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                val f = (offset.x / widthPx).coerceIn(0f, 1f)
+                                latestOnChange((range.first + f * (range.last - range.first)).roundToInt().coerceIn(range))
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                val f = (change.position.x / widthPx).coerceIn(0f, 1f)
+                                latestOnChange((range.first + f * (range.last - range.first)).roundToInt().coerceIn(range))
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                Box(Modifier.fillMaxWidth().height(6.dp).background(C.field))
+                Box(Modifier.fillMaxWidth(fraction).height(6.dp).background(C.accent))
+                val thumbX = (maxWidth - 10.dp) * fraction
+                Box(Modifier.offset(x = thumbX).size(10.dp, 18.dp).background(C.bg).border(2.dp, C.accent))
+            }
         }
     }
 
@@ -1046,13 +1297,17 @@ class MainActivity : ComponentActivity() {
     private fun Toggle(title: String, detail: String, value: Boolean, onChange: (Boolean) -> Unit) {
         Row(Modifier.fillMaxWidth().mouseClick { onChange(!value) }, verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Label(title, 15.sp, C.text)
-                Label(detail, 13.sp, C.dim, maxLines = 3)
+                Label(title, 14.sp, C.text, FontWeight.Medium, mono = true)
+                Label(detail, 12.sp, C.dim, maxLines = 3)
             }
             Spacer(Modifier.width(12.dp))
-            val knob by animateDpAsState(if (value) 20.dp else 2.dp, label = "knob")
-            Box(Modifier.size(44.dp, 26.dp).clip(CircleShape).background(if (value) C.accent else C.active)) {
-                Box(Modifier.offset(x = knob, y = 2.dp).size(22.dp).clip(CircleShape).background(Color.White))
+            val knob by animateDpAsState(if (value) 21.dp else 3.dp, label = "knob")
+            Box(
+                Modifier.size(40.dp, 22.dp)
+                    .background(if (value) C.accent else C.code)
+                    .border(1.dp, if (value) C.accent else C.stroke),
+            ) {
+                Box(Modifier.offset(x = knob, y = 3.dp).size(16.dp).background(if (value) C.onAccent else C.text))
             }
         }
     }
@@ -1062,7 +1317,7 @@ class MainActivity : ComponentActivity() {
         SelectionContainer {
             androidx.compose.foundation.text.BasicText(
                 text,
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(C.code).padding(12.dp),
+                Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(10.dp),
                 TextStyle(color = C.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
             )
         }
@@ -1072,11 +1327,11 @@ class MainActivity : ComponentActivity() {
     private fun Shortcut(keys: String, what: String) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(150.dp)) {
-                Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.field).padding(horizontal = 8.dp, vertical = 4.dp)) {
-                    Label(keys, 12.sp, C.text, FontWeight.Medium)
+                Box(Modifier.background(C.code).border(1.dp, C.stroke).padding(horizontal = 7.dp, vertical = 3.dp)) {
+                    Label(keys, 12.sp, C.text, FontWeight.Medium, mono = true)
                 }
             }
-            Label(what, 14.sp, C.dim, maxLines = 2)
+            Label(what, 13.sp, C.dim, maxLines = 2)
         }
     }
 }

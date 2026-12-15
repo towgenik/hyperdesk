@@ -40,8 +40,8 @@ data class DisplayEntry(
 /** App-side connection to [ShellServer]. Requests run on background threads, never on the caller's. */
 object ShellClient {
     private val io = Executors.newSingleThreadExecutor()
-    // Requests that may wait in the helper (a recording stop waits for the file) must not hold up the io queue.
-    private val slow = Executors.newSingleThreadExecutor()
+    // Slow/shell requests (sh, shot, capture, record) run off the io thread so window management never stalls.
+    private val slow = Executors.newCachedThreadPool()
     private val main = Handler(Looper.getMainLooper())
     @Volatile private var remote: IBinder? = null
     private val self = Binder()
@@ -88,7 +88,9 @@ object ShellClient {
     /** Sends a request; [cb] gets the payload on the main thread, or null on failure. */
     fun request(vararg parts: Any, cb: ((String?) -> Unit)? = null) {
         val line = parts.joinToString("\t")
-        io.execute {
+        val cmd = parts.firstOrNull()?.toString()
+        val exec = if (cmd == "sh" || cmd == "shot" || cmd == "capture" || cmd == "record") slow else io
+        exec.execute {
             val r = requestSync(line)
             if (cb != null) main.post { cb(r) }
         }

@@ -28,19 +28,22 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
     }
 
     private val onHelper: () -> Unit = { bridge?.onHelperConnected(); desk?.onHelperConnected() }
+    private val burstRunnables = longArrayOf(35, 90, 180).map { Runnable { desk?.refresh() } }
     private val refresh = Runnable { desk?.refresh() }
     private val tick = object : Runnable {
         override fun run() {
             desk?.refresh()
             // No helper yet (fresh boot, or it was killed): start it through Wireless debugging, quietly.
-            if ((desk != null || bridge != null) && !ShellClient.connected) Adb.start(this@DeskService, quiet = true)
-            handler.postDelayed(this, 2500)
+            val connected = ShellClient.connected
+            if ((desk != null || bridge != null) && !connected) Adb.start(this@DeskService, quiet = true)
+            handler.postDelayed(this, if (connected) 10_000L else 2500L)
         }
     }
 
     override fun onServiceConnected() {
         instance = this
         Prefs.init(this)
+        AppIcon.sync(this)
         Apps.load(this)
         dm = getSystemService(DisplayManager::class.java)
         dm.registerDisplayListener(this, handler)
@@ -60,6 +63,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         super.onConfigurationChanged(newConfig)
         // The theme may follow the system's light/dark mode: re-read it and repaint what is cached.
         C.apply(this)
+        AppIcon.sync(this, newConfig)
         desk?.decor?.reloadWallpaper()
     }
 
@@ -98,7 +102,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             if (b.displayId > 0 && target == null) b.displayLost()
         }
         handler.removeCallbacks(tick)
-        if (monitor != null) handler.postDelayed(tick, 2500)
+        if (monitor != null) handler.postDelayed(tick, if (ShellClient.connected) 10_000L else 2500L)
         val current = desk
         if (current?.id == target?.displayId) {
             // A display was added or removed: keep the desk's display inventory current.
@@ -133,8 +137,10 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
 
     /** A click just landed somewhere on the monitor: re-read the window stack now and a few frames later. */
     fun burstRefresh() {
+        val delays = longArrayOf(35, 90, 180)
+        for (r in burstRunnables) handler.removeCallbacks(r)
         desk?.refresh()
-        for (d in longArrayOf(35, 90, 180)) handler.postDelayed({ desk?.refresh() }, d)
+        for (i in delays.indices) handler.postDelayed(burstRunnables[i], delays[i])
     }
 
     /** Paste [text] into the focused text field on the given display (for characters that have no key). */
@@ -260,7 +266,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             return true
         }
         // The overview is modal: arrows pick, Enter focuses, X closes the picked window, Esc leaves.
-        if (d.overviewOpen && down && !event.isAltPressed && !event.isCtrlPressed) {
+        if (d.overviewOpen && down && !event.isMetaPressed && !event.isAltPressed && !event.isCtrlPressed) {
             when (code) {
                 KeyEvent.KEYCODE_DPAD_LEFT -> { d.overviewMove(-1, 0); return true }
                 KeyEvent.KEYCODE_DPAD_RIGHT -> { d.overviewMove(1, 0); return true }
@@ -271,12 +277,20 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
                 KeyEvent.KEYCODE_ESCAPE -> { d.hideOverview(); return true }
             }
         }
-        // The menu takes the arrow keys and Enter, wherever the key came from.
+        // The menu and app launcher take arrow keys, Enter, and Backspace-to-back, wherever the key came from.
         if (d.menuOpen && down && !event.isMetaPressed && !event.isAltPressed) {
             when (code) {
                 KeyEvent.KEYCODE_DPAD_DOWN -> { d.menuMove(1); return true }
                 KeyEvent.KEYCODE_DPAD_UP -> { d.menuMove(-1); return true }
                 KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.menuRun(); return true }
+                KeyEvent.KEYCODE_DEL -> if (d.menuQuery.isEmpty() && d.menuBack()) return true
+            }
+        }
+        if (d.appsOpen && down && !event.isMetaPressed && !event.isAltPressed) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { d.appsMove(1); return true }
+                KeyEvent.KEYCODE_DPAD_UP -> { d.appsMove(-1); return true }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { d.appsRun(); return true }
             }
         }
         // The clipboard panel: arrows pick, Enter pastes, Delete removes.
@@ -288,18 +302,24 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
                 KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> { d.clipDelete(); return true }
             }
         }
-        // Escape closes an open HyperDesk surface first, wherever the key came from.
+        // Escape closes an open HyperDesk surface first (or steps back from a menu submenu).
         if (code == KeyEvent.KEYCODE_ESCAPE && down && !event.isMetaPressed && !event.isAltPressed) {
             when {
                 d.pickerOpen -> { d.closePicker(); return true }
                 d.regionOpen -> { d.closeRegion(); return true }
                 d.overviewOpen -> { d.hideOverview(); return true }
                 d.helpOpen -> { d.hideHelp(); return true }
-                d.menuOpen || d.appsOpen -> { d.hideMenu(); return true }
+                d.menuOpen -> { if (!d.menuBack()) d.hideMenu(); return true }
+                d.appsOpen -> { d.hideMenu(); return true }
                 d.quickOpen -> { d.hideQuick(); return true }
                 d.themeOpen -> { d.hideThemePicker(); return true }
                 d.clipboardOpen -> { d.hideClipboard(); return true }
             }
+        }
+
+        if (event.isAltPressed && code == KeyEvent.KEYCODE_F4) {
+            if (down && event.repeatCount == 0) d.focusedTask()?.let { d.close(it) }
+            return true
         }
 
         // The desktop keymap, in the Omarchy grammar. Exact modifier matches only, so apps keep their keys.
@@ -316,10 +336,6 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         // Consume the release of a key we took, so the app never sees a lone release.
         if (code == consumedKey) {
             consumedKey = -1
-            return true
-        }
-        if (event.isAltPressed && code == KeyEvent.KEYCODE_F4) {
-            if (down && event.repeatCount == 0) d.focusedTask()?.let { d.close(it) }
             return true
         }
         return false

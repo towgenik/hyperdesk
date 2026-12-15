@@ -24,6 +24,21 @@ class ConfigTest {
         notifications = false,
         autoMouse = false,
         autoTouchpad = false,
+        touchpadSensitivity = 150,
+        touchpadScrollSpeed = 140,
+        touchpadAccel = false,
+        touchpadNaturalScroll = false,
+        touchpadInertia = false,
+        touchpadTapClick = false,
+        touchpadThreeFingerDrag = true,
+        touchpadHaptics = false,
+        touchpadDefaultOled = 2,
+        touchpadDimBrightness = 15,
+        touchpadIdleBlackout = 30,
+        touchpadTouchGlow = false,
+        touchpadKeepAwake = false,
+        touchpadPinchZoom = false,
+        touchpadEdgeSwipes = false,
         autoKeyboard = true,
         panelOff = true,
         dockDnd = true,
@@ -50,8 +65,15 @@ class ConfigTest {
     }
 
     @Test fun valuesAreClampedToTheirRange() {
-        val back = Config.decode("""{"version":1,"scale":9999,"wsRatios":{"1":5.0}}""")
+        val back = Config.decode(
+            """{"version":1,"scale":9999,"touchpadSensitivity":999,"touchpadScrollSpeed":999,"touchpadDefaultOled":9,"touchpadDimBrightness":99,"touchpadIdleBlackout":9999,"wsRatios":{"1":5.0}}""",
+        )
         assertEquals(200, back.scale)
+        assertEquals(300, back.touchpadSensitivity)
+        assertEquals(250, back.touchpadScrollSpeed)
+        assertEquals(2, back.touchpadDefaultOled)
+        assertEquals(50, back.touchpadDimBrightness)
+        assertEquals(300, back.touchpadIdleBlackout)
         assertEquals(0.75f, back.wsRatios.getValue(1))
     }
 

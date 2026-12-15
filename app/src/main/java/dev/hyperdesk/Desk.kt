@@ -33,7 +33,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     private val density get() = ctx.resources.displayMetrics.density
     fun dp(v: Int) = (v * density + 0.5f).toInt()
-    val barH get() = dp(40)
+    val barH get() = dp(26)
 
     var barEdge by mutableStateOf(Prefs.barEdge)
         private set
@@ -44,9 +44,11 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         private set
 
     val screen: Rect get() = wm.maximumWindowMetrics.bounds
-    /** Everything outside the bar. */
+    /** Everything outside the bar (full screen when the bar is hidden). */
     val deskArea: Rect get() = screen.let {
-        if (barTop) Rect(0, barH, it.width(), it.height()) else Rect(0, 0, it.width(), it.height() - barH)
+        if (barHidden) Rect(0, 0, it.width(), it.height())
+        else if (barTop) Rect(0, barH, it.width(), it.height())
+        else Rect(0, 0, it.width(), it.height() - barH)
     }
     /** Where an app's own rectangle may go: the desk minus room for the title bar drawn above it. */
     val workArea: Rect get() = deskArea.also { it.top += decor.barH }
@@ -74,6 +76,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     // Exclusive full screen: one window covers the whole monitor, with no title bar and no taskbar.
     var fullscreenId = -1
         private set
+    /** Maximized (full-width) window in tiling mode: keeps the top bar, covers deskArea. */
+    private var maximizedId = -1
     private var fullscreenSince = 0L
     private val fsEdge = OverlayWindow(this, focusable = false) { FullscreenEdge(this) }
     private val fsPill = OverlayWindow(this, focusable = false) { FullscreenPill(this) }
@@ -87,10 +91,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             "fullscreen" -> task()?.let(::toggleFullscreen)
             "exitfs" -> exitFullscreen()
             "menu" -> toggleMenu()
+            "launcher" -> toggleApps()
+            "quick" -> toggleQuick()
+            "overview" -> toggleOverview()
+            "help" -> toggleHelp()
+            "themepicker" -> toggleThemePicker()
+            "togglebar" -> toggleBar()
+            "fsdesk" -> toggleFullscreenDesk()
             "switch" -> switchNext(false)
             "commit" -> switchCommit()
             "winmenu" -> task()?.let { showWindowMenu(it.bounds.left + dp(40), it.bounds.top, it) }
-            "layout" -> task()?.let { t -> layouts().getOrNull(a.getOrNull(2)?.toIntOrNull() ?: 2)?.let { rememberNormal(t, t.bounds); place(t, it.second) } }
             "maximize" -> task()?.let(::toggleMaximize)
             "minimize" -> task()?.let(::minimize)
             "apps" -> android.util.Log.i("HyperDesk", "apps=${Apps.all.size} has(${a.getOrNull(1)})=${Apps.all.any { it.pkg == a.getOrNull(1) }}")
@@ -203,10 +213,15 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         fsEdge.hide()
         ui.removeCallbacks(hideFsPill)
         fsPill.hide()
-        showTaskbar()
+        if (!barHidden) showTaskbar()
         updateDock()
         tasks.firstOrNull { it.id == id }?.let { t ->
-            applyBounds(t, restore.remove(id) ?: fit(Prefs.bounds(t.pkg) ?: defaultBounds()))
+            if (tilingEnabled && t.id !in floating) {
+                restore.remove(id)
+                layoutNow()
+            } else {
+                applyBounds(t, restore.remove(id) ?: fit(Prefs.bounds(t.pkg) ?: defaultBounds()))
+            }
         }
         svc.scheduleRefresh(60)
     }
@@ -334,13 +349,27 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val target = n.coerceIn(1, wsCount)
         val from = workspaceOf(t)
         if (target == from) return
+        if (t.id == fullscreenId) exitFullscreen()
+        if (t.id == maximizedId) maximizedId = -1
         forgetGroupMember(t.id)
         wsOrder[from]?.remove(t.id)
         wsOf[t.id] = target
         wsOrder.getOrPut(target) { ArrayList() }.add(t.id)
         Prefs.setWorkspace(t.pkg, target)
-        parkWs(t)
-        if (follow) switchWorkspace(target) else { layoutNow(); svc.scheduleRefresh(60) }
+        if (follow) {
+            switchWorkspace(target)
+        } else {
+            parkWs(t)
+            layoutNow()
+            val nextFocus = tasks.firstOrNull {
+                it.id != t.id && workspaceOf(it) == from && it.id !in minimized && it.id !in wsParked && it.id !in groupHidden
+            }
+            if (nextFocus != null) ShellClient.request("focus", nextFocus.id)
+            updateDock()
+            updateDesktop()
+            showOsd("Moved to workspace $target", badge = "$target")
+            svc.scheduleRefresh(60)
+        }
     }
 
     fun cycleLayout(back: Boolean = false) {
@@ -568,9 +597,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             if (g != null) {
                 if (!groups.add(g)) continue
                 val active = groupActive[g]?.let { mid -> tasks.firstOrNull { it.id == mid } } ?: continue
-                if (active.id in minimized || active.id in floating || !active.visible || active.id == fullscreenId || active.id == scratchpadId) continue
+                if (active.id in minimized || active.id in floating || !active.visible || active.id == fullscreenId || active.id == maximizedId || active.id == scratchpadId) continue
                 list.add(active)
-            } else if (t.id !in minimized && t.id !in floating && t.visible && t.id != fullscreenId && t.id != scratchpadId) {
+            } else if (t.id !in minimized && t.id !in floating && t.visible && t.id != fullscreenId && t.id != maximizedId && t.id != scratchpadId) {
                 list.add(t)
             }
         }
@@ -578,14 +607,15 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val frames = LayoutEngine.layout(
             kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
             list.size, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1,
-            gap = if (gapsEnabled) dp(5) else 0, outerGap = if (gapsEnabled) dp(10) else 0,
+            gap = if (gapsEnabled) dp(5) else 0, outerGap = if (gapsEnabled) dp(6) else 0,
+            maxWidths = list.map { maxWidthPx(it.pkg) },
         )
         return list.mapIndexedNotNull { i, t ->
             frames.getOrNull(i)?.let { f ->
                 // Tiled windows have no title bar (Decor knows), so the app gets the whole tile.
                 // A group's tab strip lives in that title bar: the app starts below it.
                 val top = if (isGrouped(t.id)) f.top + decor.barH else f.top
-                t to Rect(f.left, top, f.right, f.bottom)
+                t to clampMaxWidth(Rect(f.left, top, f.right, f.bottom), t.pkg)
             }
         }
     }
@@ -908,7 +938,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private val hideDock = Runnable { revealDock(false) }
     val dockEnabled get() = dockMode != Prefs.DOCK_OFF
     private val menuWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { MenuContent(this) }
-    private val appsWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { StartMenuContent(this) }
+    private val appsWin = OverlayWindow(this, focusable = true, onOutside = { hideMenu() }) { AppLauncherContent(this) }
     private val quakeWin = OverlayWindow(this, focusable = true, onOutside = { hideQuake() }) { QuakeConsoleContent(this) }
     private var popup: OverlayWindow? = null
 
@@ -980,6 +1010,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     var tipTask by mutableStateOf(-1)
         private set
     private val onTop = HashSet<Int>()
+    private val dpiApplied = HashSet<Int>()
     /** Windows that appeared after we started: they open behind our always-on-top windows and must be raised once. */
     private val fresh = HashSet<Int>()
     private var known: Set<Int>? = null
@@ -1061,6 +1092,104 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun sendKey(code: Int, meta: Int = 0) = ShellClient.request("key", id, code, meta)
 
+    /**
+     * Dispatch a keystroke originating from the on-phone touchpad/keyboard: honors modal overlays,
+     * Quake console lock, Alt+Tab, Alt+F4, and user-configured [Keymap] chords before falling back
+     * to injecting [code]+[meta] onto the monitor.
+     */
+    fun dispatchVirtualKey(code: Int, meta: Int = 0) {
+        val shift = (meta and KeyEvent.META_SHIFT_ON) != 0
+        val ctrl = (meta and KeyEvent.META_CTRL_ON) != 0
+        val alt = (meta and KeyEvent.META_ALT_ON) != 0
+        val sup = (meta and KeyEvent.META_META_ON) != 0
+        val chord = Chord(code, meta = sup, shift = shift, ctrl = ctrl, alt = alt)
+
+        if (quakeOpen) {
+            if (code == KeyEvent.KEYCODE_ESCAPE) { hideQuake(); return }
+            val b = Keymap.effective().firstOrNull { it.chord() == chord }
+            if (b?.action == Keymap.QUAKE) { toggleQuake(); return }
+            when (code) {
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { quakeSubmit(); return }
+                KeyEvent.KEYCODE_DPAD_UP -> { quakeHistory(-1); return }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { quakeHistory(1); return }
+            }
+            if (code == KeyEvent.KEYCODE_L && ctrl) { quakeClear(); return }
+            if (b != null) return
+            sendKey(code, meta)
+            return
+        }
+
+        if (code == KeyEvent.KEYCODE_TAB && alt && !sup && !ctrl) {
+            switchNextAutoCommit(shift)
+            return
+        }
+        if (switcherOpen) {
+            when (code) {
+                KeyEvent.KEYCODE_ESCAPE -> { switchCancel(); return }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { switchCommit(); return }
+            }
+        }
+        if (alt && code == KeyEvent.KEYCODE_F4) {
+            focusedTask()?.let { close(it) }
+            return
+        }
+
+        if (overviewOpen && !sup && !alt && !ctrl) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_LEFT -> { overviewMove(-1, 0); return }
+                KeyEvent.KEYCODE_DPAD_RIGHT -> { overviewMove(1, 0); return }
+                KeyEvent.KEYCODE_DPAD_UP -> { overviewMove(0, -1); return }
+                KeyEvent.KEYCODE_DPAD_DOWN -> { overviewMove(0, 1); return }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { overviewFocusSelected(); return }
+                KeyEvent.KEYCODE_X -> { overviewCloseSelected(); return }
+                KeyEvent.KEYCODE_ESCAPE -> { hideOverview(); return }
+            }
+        }
+        if (menuOpen && !sup && !alt) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { menuMove(1); return }
+                KeyEvent.KEYCODE_DPAD_UP -> { menuMove(-1); return }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { menuRun(); return }
+                KeyEvent.KEYCODE_DEL -> if (menuQuery.isEmpty() && menuBack()) return
+            }
+        }
+        if (appsOpen && !sup && !alt) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { appsMove(1); return }
+                KeyEvent.KEYCODE_DPAD_UP -> { appsMove(-1); return }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { appsRun(); return }
+            }
+        }
+        if (clipboardOpen && !sup && !alt) {
+            when (code) {
+                KeyEvent.KEYCODE_DPAD_DOWN -> { clipMove(1); return }
+                KeyEvent.KEYCODE_DPAD_UP -> { clipMove(-1); return }
+                KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> { clipPaste(); return }
+                KeyEvent.KEYCODE_DEL, KeyEvent.KEYCODE_FORWARD_DEL -> { clipDelete(); return }
+            }
+        }
+        if (code == KeyEvent.KEYCODE_ESCAPE && !sup && !alt) {
+            when {
+                pickerOpen -> { closePicker(); return }
+                regionOpen -> { closeRegion(); return }
+                overviewOpen -> { hideOverview(); return }
+                helpOpen -> { hideHelp(); return }
+                menuOpen -> { if (!menuBack()) hideMenu(); return }
+                appsOpen -> { hideMenu(); return }
+                quickOpen -> { hideQuick(); return }
+                themeOpen -> { hideThemePicker(); return }
+                clipboardOpen -> { hideClipboard(); return }
+            }
+        }
+
+        val b = Keymap.effective().firstOrNull { it.chord() == chord }
+        if (b != null) {
+            runAction(b)
+            return
+        }
+        sendKey(code, meta)
+    }
+
     fun stop() {
         stopped = true
         captureBusy = false
@@ -1137,18 +1266,20 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun showMenu() {
         dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideQuake(); hideClipboard()
+        menuCategory = null
         menuQuery = ""
-        menuIndex = 0
         menuIndex = menuSelectable().firstOrNull() ?: 0
-        menuWin.show(dp(340), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, 0, 0)
+        menuWin.show(dp(380), WindowManager.LayoutParams.WRAP_CONTENT, Gravity.CENTER, 0, 0)
         menuOpen = true
     }
 
     fun showApps() {
-        // Cheap safety net in case an install was missed (the grid updates in place when the list arrives).
+        // Cheap safety net in case an install was missed (the list updates in place when the list arrives).
         Apps.load(svc)
-        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideClipboard()
-        appsWin.show(dp(640), minOf(dp(700), deskArea.height() - dp(24)), Gravity.CENTER, 0, 0)
+        dismissPopup(); hideQuick(); hideHelp(); hideMenu(); hideQuake(); hideClipboard()
+        appsQuery = ""
+        appsIndex = 0
+        appsWin.show(dp(460), minOf(dp(540), deskArea.height() - dp(48)), Gravity.CENTER, 0, 0)
         appsOpen = true
     }
 
@@ -1157,21 +1288,91 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         appsWin.hide()
         menuOpen = false
         appsOpen = false
+        menuCategory = null
         phonePicker = false
         phoneTasks = emptyList()
     }
 
-    // Menu state lives here, not in the Compose overlay: keys can arrive on another display,
+    // Menu and launcher state live here, not in the Compose overlay: keys can arrive on another display,
     // where only this service's filter sees them.
     var menuIndex by mutableStateOf(0)
         private set
     var menuQuery by mutableStateOf("")
         private set
+    var menuCategory by mutableStateOf<String?>(null)
+        private set
+
+    var appsIndex by mutableStateOf(0)
+        private set
+    var appsQuery by mutableStateOf("")
+        private set
+
+    fun filteredApps(): List<AppEntry> {
+        val q = appsQuery.trim()
+        return if (q.isEmpty()) Apps.all else Apps.all.filter { it.label.contains(q, ignoreCase = true) }
+    }
+
+    fun launcherExtras(): List<Search.Result> = Search.results(appsQuery)
+
+    fun appsMove(dir: Int) {
+        val total = filteredApps().size + launcherExtras().size
+        if (total == 0) return
+        appsIndex = (appsIndex + dir).mod(total)
+    }
+
+    fun appsRun() {
+        val apps = filteredApps()
+        val extras = launcherExtras()
+        val i = appsIndex
+        if (i in apps.indices) {
+            launch(apps[i].pkg)
+        } else {
+            val ei = i - apps.size
+            extras.getOrNull(ei)?.let { r -> hideMenu(); r.action(this) }
+        }
+    }
+
+    fun updateAppsQuery(q: String) {
+        appsQuery = q
+        appsIndex = 0
+    }
+
+    fun openMenuCategory(name: String) {
+        menuCategory = name
+        menuQuery = ""
+        menuIndex = menuSelectable().firstOrNull() ?: 0
+    }
+
+    fun menuBack(): Boolean {
+        if (phonePicker) {
+            phonePicker = false
+            phoneTasks = emptyList()
+            menuIndex = menuSelectable().firstOrNull() ?: 0
+            return true
+        }
+        if (menuCategory != null) {
+            menuCategory = null
+            menuQuery = ""
+            menuIndex = menuSelectable().firstOrNull() ?: 0
+            return true
+        }
+        return false
+    }
 
     fun menuRows(): List<MenuRow> {
-        val rows = menuEntries()
-        if (menuQuery.isBlank()) return rows
-        return rows.filter { !it.header && it.label.contains(menuQuery.trim(), ignoreCase = true) }
+        if (phonePicker) return phoneRows()
+        val q = menuQuery.trim()
+        if (q.isNotEmpty()) {
+            return allMenuLeafRows().filter { it.label.contains(q, ignoreCase = true) }
+        }
+        return when (menuCategory) {
+            "Style" -> styleMenuRows()
+            "Capture" -> captureMenuRows()
+            "Windows" -> windowsMenuRows()
+            "Setup" -> setupMenuRows()
+            "System" -> systemMenuRows()
+            else -> rootMenuRows()
+        }
     }
 
     private fun menuSelectable(): List<Int> = menuRows().indices.filter { !menuRows()[it].header }
@@ -1186,8 +1387,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun menuRun() {
         val row = menuRows().getOrNull(menuIndex) ?: return
         if (row.header) return
-        hideMenu()
-        row.action?.invoke()
+        if (row.submenu) {
+            row.action?.invoke()
+        } else {
+            hideMenu()
+            row.action?.invoke()
+        }
     }
 
     fun updateMenuQuery(q: String) {
@@ -1195,53 +1400,74 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         menuIndex = menuSelectable().firstOrNull() ?: 0
     }
 
-    /** The Omarchy-style menu: sections of actions, all reachable without a mouse. */
-    fun menuEntries(): List<MenuRow> = if (phonePicker) phoneRows() else listOf(
-        MenuRow("Apps", header = true),
-        MenuRow("All apps", "Super+Alt+Space") { toggleApps() },
-        MenuRow("Windows", header = true),
-        MenuRow("Close window", "Super+Q") { focusedTask()?.let { close(it) } },
-        MenuRow("Minimize", "Super+M") { focusedTask()?.let { minimize(it) } },
-        MenuRow("Float / tile", "Super+T") { toggleFloating() },
-        MenuRow("Pop out (all workspaces)", "Super+O") { toggleSticky() },
-        MenuRow("Group / ungroup", "Super+G") { toggleGroup() },
-        MenuRow("Move out of group", "Super+Alt+G") { ungroup() },
-        MenuRow("Next group tab", "Super+Alt+Tab") { cycleGroupTab() },
-        MenuRow("Full screen", "Super+F") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
-        MenuRow("Overview", "Super+Alt+Tab") { toggleOverview() },
-        MenuRow("Send window to the phone", "Super+P") { focusedTask()?.let(::moveToPhone) },
-        MenuRow("Bring a window from the phone", "Super+Shift+P") { openPhonePicker() },
-        MenuRow("Move window to next display", "Super+Ctrl+Shift+Right") { moveToNextDisplay() },
-        MenuRow("Layouts", header = true),
-        MenuRow("Next layout", "Super+L") { cycleLayout() },
-        MenuRow("Previous layout", "Super+Alt+L") { cycleLayout(back = true) },
-        MenuRow("Workspaces", header = true),
-        MenuRow("Next workspace", "Super+Tab") { switchWorkspace(if (workspace >= wsCount) 1 else workspace + 1) },
-        MenuRow("Move window to next workspace", "Super+Shift+2") { moveToWorkspace(if (workspace >= wsCount) 1 else workspace + 1, follow = false) },
-        MenuRow("Scratchpad", "Super+S") { toggleScratchpad() },
-        MenuRow("Send window to scratchpad", "Super+Alt+S") { sendToScratchpad() },
-        MenuRow("Appearance", header = true),
-        MenuRow("Theme: ${C.theme.name}", "Super+Ctrl+T") { showThemePicker() },
-        MenuRow("Wallpaper", "Super+Ctrl+W") { cycleWallpaper() },
-        MenuRow("Bar background", "clear / glassy / opaque") { cycleBarBackground() },
-        MenuRow("Bar position: ${barEdgeLabel()}", "top / bottom") { cycleBarEdge() },
+    /** The Omarchy hierarchical menu: clean top-level categories, zero shortcut clutter. */
+    private fun rootMenuRows(): List<MenuRow> = listOf(
+        MenuRow("Apps", submenu = false) { toggleApps() },
+        MenuRow("Style", submenu = true) { openMenuCategory("Style") },
+        MenuRow("Capture", submenu = true) { openMenuCategory("Capture") },
+        MenuRow("Windows", submenu = true) { openMenuCategory("Windows") },
+        MenuRow("Setup", submenu = true) { openMenuCategory("Setup") },
+        MenuRow("System", submenu = true) { openMenuCategory("System") },
+    )
+
+    private fun styleMenuRows(): List<MenuRow> = listOf(
+        MenuRow("Theme: ${C.theme.name}") { showThemePicker() },
+        MenuRow("Wallpaper") { cycleWallpaper() },
+        MenuRow("Bar background") { cycleBarBackground() },
+        MenuRow("Bar position: ${barEdgeLabel()}") { cycleBarEdge() },
+        MenuRow(if (barHidden) "Show the bar" else "Hide the bar") { toggleBar() },
+        MenuRow("Dock: ${dockLabel()}") { cycleDock() },
+        MenuRow(if (gapsEnabled) "Turn window gaps off" else "Turn window gaps on") { toggleGaps() },
+        MenuRow(if (nightLight) "Turn night light off" else "Turn night light on") { toggleNightLight() },
+        MenuRow("Interface size up") { stepScale(1) },
+        MenuRow("Interface size down") { stepScale(-1) },
+        MenuRow(if (fullscreenDesk) "Leave full screen desktop" else "Full screen desktop") { toggleFullscreenDesk() },
+    )
+
+    private fun captureMenuRows(): List<MenuRow> = listOf(
+        MenuRow("Screenshot") { screenshot() },
+        MenuRow("Region screenshot") { regionScreenshot() },
+        MenuRow("Colour picker") { colourPicker() },
+        MenuRow(if (recordingPath != null) "Stop recording" else "Record screen") { toggleRecording() },
+    )
+
+    private fun windowsMenuRows(): List<MenuRow> = listOf(
+        MenuRow("Overview") { toggleOverview() },
+        MenuRow("Next layout") { cycleLayout() },
+        MenuRow("Previous layout") { cycleLayout(back = true) },
+        MenuRow("Float / tile") { toggleFloating() },
+        MenuRow("Pop out (all workspaces)") { toggleSticky() },
+        MenuRow("Group / ungroup") { toggleGroup() },
+        MenuRow("Move out of group") { ungroup() },
+        MenuRow("Scratchpad") { toggleScratchpad() },
+        MenuRow("Send to scratchpad") { sendToScratchpad() },
+        MenuRow("Full screen") { if (fullscreenId != -1) exitFullscreen() else focusedTask()?.let { toggleFullscreen(it) } },
+        MenuRow("Send window to phone") { focusedTask()?.let(::moveToPhone) },
+        MenuRow("Bring window from phone", submenu = true) { openPhonePicker() },
+        MenuRow("Move window to next display") { moveToNextDisplay() },
+        MenuRow("Close window") { focusedTask()?.let { close(it) } },
+    )
+
+    private fun setupMenuRows(): List<MenuRow> = listOf(
+        MenuRow("HyperDesk settings") { openSettings() },
+        MenuRow("Keyboard shortcuts") { toggleHelp() },
         MenuRow("Reset bar layout") { resetBarOrder() },
-        MenuRow(if (barHidden) "Show the bar" else "Hide the bar", "Super+Shift+Space") { toggleBar() },
-        MenuRow("Dock: ${dockLabel()}", "Super+Shift+D") { cycleDock() },
-        MenuRow(if (gapsEnabled) "Turn window gaps off" else "Turn window gaps on", "Super+Shift+Backspace") { toggleGaps() },
-        MenuRow(if (fullscreenDesk) "Leave full screen desktop" else "Full screen desktop", "Super+Ctrl+Alt+F") { toggleFullscreenDesk() },
-        MenuRow("Setup", header = true),
-        MenuRow("HyperDesk settings", "Super+,") { launch(ctx.packageName) },
         MenuRow("Setup guide") {
             svc.startActivity(Intent(svc, MainActivity::class.java).putExtra("guide", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         },
-        MenuRow("System", header = true),
-        MenuRow("Quick settings", "Super+Ctrl+A") { toggleQuick() },
-        MenuRow("Clipboard history", "Super+Ctrl+V") { toggleClipboard() },
-        MenuRow("Console", "Super+`") { toggleQuake() },
-        MenuRow("Lock screen", "Super+Ctrl+L") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
-        MenuRow("Power menu", "Super+Esc") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
     )
+
+    private fun systemMenuRows(): List<MenuRow> = listOf(
+        MenuRow("Quick settings") { toggleQuick() },
+        MenuRow("Clipboard history") { toggleClipboard() },
+        MenuRow("Console") { toggleQuake() },
+        MenuRow("Lock screen") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN) },
+        MenuRow("Power menu") { svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_POWER_DIALOG) },
+    )
+
+    private fun allMenuLeafRows(): List<MenuRow> =
+        listOf(MenuRow("All apps") { toggleApps() }) +
+            styleMenuRows() + captureMenuRows() + windowsMenuRows() + setupMenuRows() + systemMenuRows()
 
     fun showPopup(anchorX: Int, items: List<MenuItem>, fromBottom: Boolean = false) {
         dismissPopup()
@@ -1268,6 +1494,15 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     // ---- Alt+Tab ----
 
+    private val autoCommitSwitch = Runnable { if (switcherOpen) switchCommit() }
+
+    /** Step Alt+Tab switcher and auto-commit after brief pause (for phone-triggered taps). */
+    fun switchNextAutoCommit(reverse: Boolean = false) {
+        switchNext(reverse)
+        ui.removeCallbacks(autoCommitSwitch)
+        if (switcherOpen) ui.postDelayed(autoCommitSwitch, 1100L)
+    }
+
     fun switchNext(reverse: Boolean) {
         if (switcher.isEmpty()) {
             val list = tasks.filter { it.id !in groupHidden }.sortedBy { zOrder.indexOf(it.id) }
@@ -1289,6 +1524,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun switchCancel() {
+        ui.removeCallbacks(autoCommitSwitch)
         switcherWin.hide()
         switcher = emptyList()
     }
@@ -1484,9 +1720,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun showQuake() {
         dismissPopup(); hideMenu(); hideQuick(); hideHelp(); hideThemePicker(); hideOverview(); hideClipboard(); switchCancel()
+        val topY = if (barTop && !barHidden) barH else 0
         quakeWin.show(
             WindowManager.LayoutParams.MATCH_PARENT, (screen.height() * 0.45f).toInt(),
-            Gravity.TOP, 0, 0,
+            Gravity.TOP, 0, topY,
         )
         quakeOpen = true
     }
@@ -1651,6 +1888,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     fun toggleBar() {
         barHidden = !barHidden
         if (barHidden) taskbar.hide() else showTaskbar()
+        requestLayout()
+        updateDock()
+        updateDesktop()
     }
 
     // ---- dock ----
@@ -1741,23 +1981,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
     }
 
-    // ---- desktop icons and menu ----
+    // ---- desktop menu ----
     //
     // The desktop layer is an accessibility overlay, so the system stacks it above every app window:
     // a full-screen touchable layer would swallow each click meant for a window. It therefore covers
-    // the whole desk only while the workspace is empty; with windows open it shrinks to the icon strip
-    // on the left, and moves off screen entirely as soon as a window overlaps that strip. Window
-    // content areas keep every click. The trade-off: with a window open, a right-click on the wallpaper
-    // only reaches the menu where the strip is free - Super+Alt+D opens it from anywhere.
+    // the desk only while the workspace is empty, and moves off screen as soon as any window is open.
+    // Super+Alt+D opens the desktop menu from anywhere.
 
-    /** The icon strip's width: one icon column on the left of the desk. */
-    private val desktopStripW get() = dp(96)
-
-    /**
-     * Where the desktop layer may be touchable, in the accessibility overlay above the app windows.
-     * Geometry, not flags, keeps it out of the way: an off-screen window receives nothing, so a
-     * missed update can never eat a click.
-     */
     private fun updateDesktop() {
         if (!desktopWin.showing) return
         val rects = windowRects()
@@ -1765,11 +1995,6 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val area = deskArea
         if (clear) {
             desktopWin.layout(area.width(), area.height(), Gravity.TOP or Gravity.LEFT, area.left, area.top)
-            return
-        }
-        val strip = Rect(area.left, area.top, area.left + desktopStripW, area.bottom)
-        if (rects.none { Rect.intersects(it, strip) }) {
-            desktopWin.layout(desktopStripW, area.height(), Gravity.TOP or Gravity.LEFT, area.left, area.top)
         } else {
             desktopWin.layout(1, 1, Gravity.TOP or Gravity.LEFT, -2, area.top)
         }
@@ -1815,16 +2040,6 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             MenuItem("HyperDesk settings") { openSettings() },
             MenuItem("Bring a window from the phone") { openPhonePicker() },
         ))
-    }
-
-    /** Right-click on a desktop icon: its app's actions, the same ones the taskbar menu offers. */
-    fun showIconMenu(pkg: String, x: Int, y: Int) {
-        val items = ArrayList<MenuItem>()
-        items += MenuItem("Open") { launch(pkg) }
-        items += MenuItem(if (pkg in Prefs.pinned) "Unpin from desktop" else "Pin to desktop") { togglePin(pkg) }
-        items += MenuItem("App info") { appInfo(pkg) }
-        if (tasks.any { it.pkg == pkg }) items += MenuItem("Close windows", danger = true) { closeApp(pkg) }
-        popupAt(x, y, items)
     }
 
     /** HyperDesk's own settings, on the phone: MainActivity is the phone's screen, not a desk window. */
@@ -1887,8 +2102,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     fun resizeFocused(dx: Int, dy: Int) {
         val t = focusedTask() ?: return
+        if (t.id == fullscreenId || t.id == maximizedId) return
         val b = t.bounds
-        val r = Rect(b.left, b.top, (b.right + dx).coerceAtLeast(b.left + dp(220)), (b.bottom + dy).coerceAtLeast(b.top + dp(160)))
+        val area = workArea
+        val minW = dp(220)
+        val minH = dp(160)
+        val left = b.left.coerceIn(area.left, (area.right - minW).coerceAtLeast(area.left))
+        val top = b.top.coerceIn(area.top, (area.bottom - minH).coerceAtLeast(area.top))
+        val right = (b.right + dx).coerceIn(left + minW, area.right)
+        val bottom = (b.bottom + dy).coerceIn(top + minH, area.bottom)
+        val r = clampMaxWidth(Rect(left, top, right, bottom), t.pkg)
         ShellClient.request("resize", t.id, *rectArgs(r))
         svc.scheduleRefresh(40)
     }
@@ -1904,6 +2127,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.LOCK -> svc.performGlobalAction(android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)
             Keymap.HELP -> toggleHelp()
             Keymap.CLOSE -> t?.let { close(it) }
+            Keymap.BACK -> navigateBack()
+            Keymap.HOME -> showDesktop()
             Keymap.MINIMIZE -> t?.let { minimize(it) }
             Keymap.MAXIMIZE -> t?.let { toggleMaximize(it) }
             Keymap.FULLSCREEN -> if (fullscreenId != -1) exitFullscreen() else t?.let { toggleFullscreen(it) }
@@ -1918,8 +2143,16 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Keymap.SCALE_UP -> stepScale(1)
             Keymap.SCALE_DOWN -> stepScale(-1)
             Keymap.RESIZE -> {
-                val tiled = tilingEnabled && t != null && t.id !in floating && LayoutKind.of(Prefs.wsLayout(workspace)) == LayoutKind.MasterStack
-                if (tiled) adjustRatio(if (b.dx != 0) b.dx else b.dy) else resizeFocused(b.dx, b.dy)
+                val kind = LayoutKind.of(Prefs.wsLayout(workspace))
+                val isTiledWin = tilingEnabled && t != null && t.id !in floating &&
+                    t.id != fullscreenId && t.id != maximizedId && kind != LayoutKind.Floating
+                if (isTiledWin) {
+                    if (kind == LayoutKind.Dwindle || kind == LayoutKind.MasterStack) {
+                        adjustRatio(if (b.dx != 0) b.dx else b.dy)
+                    }
+                } else {
+                    resizeFocused(b.dx, b.dy)
+                }
             }
             Keymap.SCREENSHOT -> screenshot()
             Keymap.REGION_SCREENSHOT -> regionScreenshot()
@@ -2518,13 +2751,8 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         toast(hex)
     }
 
-    /** Middle-click on a taskbar icon: close every window of that app. */
+    /** Middle-click on a dock icon: close every window of that app. */
     fun closeApp(pkg: String) = tasks.filter { it.pkg == pkg }.forEach(::close)
-
-    /** Meta+1…9: the nth taskbar entry. */
-    fun launchIndex(n: Int) {
-        entries.getOrNull(n)?.let { onBarClick(it.pkg) }
-    }
 
     fun setPanel(on: Boolean) {
         ShellClient.request("panel", if (on) 2 else 0) { r -> if (r != null) panelOff = !on }
@@ -2542,7 +2770,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         } else if (t == null) {
             items += MenuItem("Open") { launch(e.pkg) }
         }
-        items += MenuItem(if (e.pinned) "Unpin from taskbar" else "Pin to taskbar") { togglePin(e.pkg) }
+        items += MenuItem(if (e.pinned) "Unpin from dock" else "Pin to dock") { togglePin(e.pkg) }
         if (t != null && helper) items += MenuItem("Close", danger = true) { close(t) }
         return items
     }
@@ -2583,6 +2811,41 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(workspace = here))
             toast("$app opens on workspace $here")
         }
+        val curMax = (rule?.maxWidth ?: 0).coerceAtLeast(0)
+        val maxWLabel = when (curMax) {
+            0 -> "Max width: Off"
+            420 -> "Max width: Phone (420dp)"
+            else -> "Max width: ${curMax}dp"
+        }
+        items += MenuItem(maxWLabel) {
+            val steps = listOf(0, 420, 540, 640, 800, 1000)
+            val i = steps.indexOf(curMax)
+            val next = steps[(if (i < 0) 0 else i + 1) % steps.size]
+            val stored = if (next == 0 && Rules.hasShippedMaxWidth(t.pkg)) -1 else next
+            Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(maxWidth = stored))
+            if (isTiled(t.id)) layoutNow() else applyBounds(t, t.bounds)
+            toast(if (next > 0) "$app max width ${next}dp" else "$app max width off")
+        }
+        val curDpi = rule?.dpi ?: 0
+        val dpiLabel = when {
+            curDpi < 0 -> "DPI: Phone"
+            curDpi > 0 -> "DPI: $curDpi"
+            else -> "DPI: Auto"
+        }
+        items += MenuItem(dpiLabel) {
+            val steps = listOf(0, 160, 200, 240, 280, 320, 400, 480, -1)
+            val i = steps.indexOf(curDpi)
+            val next = steps[(if (i < 0) 0 else i + 1) % steps.size]
+            Prefs.setRule(Rules.of(Prefs.rules, t.pkg).copy(dpi = next))
+            if (next != 0) dpiApplied.add(t.id) else dpiApplied.remove(t.id)
+            ShellClient.request("taskdpi", t.id, next)
+            val desc = when {
+                next < 0 -> "phone DPI"
+                next > 0 -> "$next DPI"
+                else -> "monitor DPI"
+            }
+            toast("$app uses $desc")
+        }
         items += MenuItem("New window") { newWindow(t.pkg) }
         items += MenuItem("Move to phone screen") { moveToPhone(t) }
         items += MenuItem("Bring from phone") { openPhonePicker() }
@@ -2600,10 +2863,12 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     /** Start any intent as a window on this monitor. */
     fun startOnDesk(intent: Intent) {
         hideMenu()
+        revealDock(false)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opts = ActivityOptions.makeBasic()
         opts.launchDisplayId = id
-        opts.launchBounds = defaultBounds()
+        val targetPkg = intent.`package` ?: intent.component?.packageName ?: ""
+        opts.launchBounds = (if (tilingEnabled) nextTileBounds(targetPkg) else null) ?: defaultBounds()
         try {
             svc.startActivity(intent, opts.toBundle().apply { putInt("android.activity.windowingMode", MODE_WINDOW) })
         } catch (e: Exception) {
@@ -2616,8 +2881,20 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     // ---- state ----
 
+    private var refreshInFlight = false
+    private var refreshQueued = false
+
     fun refresh() {
+        if (stopped) return
+        if (refreshInFlight) {
+            refreshQueued = true
+            return
+        }
+        refreshInFlight = true
         ShellClient.tasks(id) { list ->
+            try {
+                if (stopped) return@tasks
+                val hadWindows = workspaceHasWindows(workspace)
             helper = list != null
             if (list == null) {
                 tasks = emptyList()
@@ -2642,16 +2919,21 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 attempts.keys.retainAll(ids)
                 restore.keys.retainAll(ids)
                 onTop.retainAll(ids)
+                dpiApplied.retainAll(ids)
                 raiseAgain.retainAll(ids)
                 wsFocus.values.removeAll { it !in ids }
                 known?.let { k -> fresh.addAll(ids - k) }
                 fresh.retainAll(ids)
                 known = ids
-                // getTasks returns top-most first: the first visible, non-minimized window is the active one.
+                // getTasks returns top-most first: the first visible, non-minimized, on-screen window is the active one.
                 topId = mine.firstOrNull {
-                    it.visible && it.id !in minimized && it.id !in groupHidden && it.bounds.left < screen.width()
-                }?.id ?: topId.takeIf { id -> id in ids } ?: -1
+                    it.visible && it.id !in minimized && it.id !in wsParked && it.id !in groupHidden &&
+                        it.bounds.left < screen.width() && it.bounds.top < screen.height()
+                }?.id ?: topId.takeIf { id ->
+                    id in ids && wsOf[id] == workspace && id !in minimized && id !in wsParked && id !in groupHidden
+                } ?: -1
                 zOrder = mine.map { it.id }
+                if (maximizedId != -1 && maximizedId !in ids) maximizedId = -1
                 if (fullscreenId != -1) {
                     val settled = android.os.SystemClock.uptimeMillis() - fullscreenSince > 1500
                     if (fullscreenId !in ids || (settled && topId != fullscreenId)) exitFullscreen()
@@ -2670,9 +2952,22 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
                 tasks.filter { it.visible && it.id !in minimized && it.bounds.top < screen.height() }
                     .sortedBy { zOrder.indexOf(it.id) },
             )
-            entries = computeEntries()
+            val nextEntries = computeEntries()
+            if (nextEntries != entries) entries = nextEntries
+            // When the first window opens on an empty workspace, drop any lingering dock reveal so it auto-hides.
+            if (!hadWindows && workspaceHasWindows(workspace)) {
+                dockRevealed = false
+                ui.removeCallbacks(hideDock)
+            }
             updateDock()
             updateDesktop()
+            } finally {
+                refreshInFlight = false
+                if (refreshQueued && !stopped) {
+                    refreshQueued = false
+                    ui.post { refresh() }
+                }
+            }
         }
     }
 
@@ -2693,15 +2988,23 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
             val rule = Rules.resolve(t.pkg, Prefs.rules)
             val byRule = rule?.takeIf { it.float == FloatMode.Always }
             val tile = if (tilingEnabled && t.id !in floating && t.id !in minimized && byRule == null) tileFor(t) else null
-            val target = when {
-                keep -> t.bounds
-                tile != null -> tile
-                rule?.maximize == true -> workArea
-                byRule != null -> ruleBounds(byRule)
-                Prefs.maximized(t.pkg) -> workArea
-                else -> fit(Prefs.bounds(t.pkg) ?: defaultBounds())
+            val target = clampMaxWidth(
+                when {
+                    keep -> t.bounds
+                    tile != null -> tile
+                    rule?.maximize == true -> workArea
+                    byRule != null -> ruleBounds(byRule)
+                    Prefs.maximized(t.pkg) -> workArea
+                    else -> fit(Prefs.bounds(t.pkg) ?: defaultBounds())
+                },
+                t.pkg,
+            )
+            val ruleDpi = rule?.dpi ?: 0
+            if (ruleDpi != 0 && dpiApplied.add(t.id)) {
+                ShellClient.request("wmode", t.id, MODE_WINDOW, *rectArgs(target), ruleDpi)
+            } else {
+                ShellClient.request("wmode", t.id, MODE_WINDOW, *rectArgs(target))
             }
-            ShellClient.request("wmode", t.id, MODE_WINDOW, *rectArgs(target))
             if (t.mode == MODE_WINDOW) onTop.add(t.id)
             if (t.id in fresh || t.id in raiseAgain) kicks.putIfAbsent(t.id, 0)
             if (fresh.remove(t.id) || t.id in raiseAgain) {
@@ -2715,17 +3018,21 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         normalized.add(t.id)
         attempts.remove(t.id)
         kicks[t.id]?.let { done ->
-            // A freshly converted window keeps the layout (and Xiaomi's crop) of whatever size it was launched at
-            // until its size really changes. Nudge it by two pixels and back: once early, once after Xiaomi's
-            // launch animation has finished. Tiled windows are resized by the layout itself, so skip them.
-            if (tilingEnabled && t.id !in floating) { kicks.remove(t.id); return@let }
+            // A freshly launched/converted window on HyperOS keeps the surface crop and layout of its
+            // initial launch size until its bounds really change after the launch animation settles.
+            // Nudge it by two pixels and back: once early, once after the launch animation finishes.
             val age = android.os.SystemClock.uptimeMillis() - (firstSeen.getOrPut(t.id) { android.os.SystemClock.uptimeMillis() })
             val due = if (done == 0) 250 else 1100
             if (decor.owns(t.id) || !onScreen(t.bounds)) return@let
             if (age >= due) {
-                val b = Rect(t.bounds)
+                val b = (if (tilingEnabled && t.id !in floating) tileFor(t) else null) ?: Rect(t.bounds)
                 ShellClient.request("resize", t.id, b.left, b.top, b.right + 2, b.bottom)
-                ui.postDelayed({ ShellClient.request("resize", t.id, b.left, b.top, b.right, b.bottom) }, 90)
+                ui.postDelayed({
+                    val live = tasks.firstOrNull { it.id == t.id } ?: return@postDelayed
+                    if (live.id in minimized || live.id in wsParked || decor.owns(live.id)) return@postDelayed
+                    val target = (if (tilingEnabled && live.id !in floating) tileFor(live) else null) ?: b
+                    ShellClient.request("resize", live.id, target.left, target.top, target.right, target.bottom)
+                }, 90)
                 if (done >= 1) kicks.remove(t.id) else kicks[t.id] = done + 1
             }
             svc.scheduleRefresh(200)
@@ -2782,20 +3089,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     // ---- geometry ----
 
     private fun rectArgs(r: Rect): Array<Any> = arrayOf(r.left, r.top, r.right, r.bottom)
-    private fun frac(a: Float, b: Float) = workArea.let { Rect((it.width() * a).toInt(), it.top, (it.width() * b).toInt(), it.bottom) }
 
-    /** Named snap layouts across the width of the work area. */
-    private fun layouts(): List<Pair<String, Rect>> = listOf(
-        "Left half" to leftHalf(), "Right half" to rightHalf(),
-        "Left third" to frac(0f, 1 / 3f), "Middle third" to frac(1 / 3f, 2 / 3f), "Right third" to frac(2 / 3f, 1f),
-        "Left two thirds" to frac(0f, 2 / 3f), "Right two thirds" to frac(1 / 3f, 1f),
-    )
-
-    /** True for maximized and snapped rectangles, which are states rather than sizes worth remembering. */
-    private fun isLayout(r: Rect) = isMaximized(r) || layouts().any { it.second == r }
-
-    private fun leftHalf() = workArea.let { Rect(0, it.top, it.width() / 2, it.bottom) }
-    private fun rightHalf() = workArea.let { Rect(it.width() / 2, it.top, it.right, it.bottom) }
+    /** True for maximized rectangles, which are states rather than sizes worth remembering. */
+    private fun isLayout(r: Rect) = isMaximized(r)
 
     private fun defaultBounds(): Rect {
         val wa = workArea
@@ -2821,14 +3117,45 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     private fun ruleBounds(rule: AppRule): Rect =
         fit((if (rule.remember) Prefs.bounds(rule.pkg) else null) ?: centerBounds())
 
+    private fun maxWidthPx(pkg: String): Int {
+        val maxDp = Rules.resolve(pkg, Prefs.rules)?.maxWidth ?: 0
+        return if (maxDp > 0) dp(maxDp) else 0
+    }
+
+    /** Predict the tile rectangle a newly launched window will receive on the active workspace. */
+    private fun nextTileBounds(pkg: String): Rect? {
+        if (!tilingEnabled) return null
+        val kind = LayoutKind.of(Prefs.wsLayout(workspace))
+        if (kind == LayoutKind.Floating) return null
+        val current = layoutFrames()
+        val frames = LayoutEngine.layout(
+            kind, Box(deskArea.left, deskArea.top, deskArea.right, deskArea.bottom),
+            current.size + 1, ratio = wsRatio[workspace] ?: Prefs.wsRatio(workspace), masterCount = 1,
+            gap = if (gapsEnabled) dp(5) else 0, outerGap = if (gapsEnabled) dp(6) else 0,
+            maxWidths = current.map { maxWidthPx(it.first.pkg) } + maxWidthPx(pkg),
+        )
+        val f = frames.lastOrNull() ?: return null
+        return Rect(f.left, f.top, f.right, f.bottom)
+    }
+
+    /** Center [r] horizontally within itself if [pkg] has a max-width rule narrower than [r]. */
+    private fun clampMaxWidth(r: Rect, pkg: String): Rect {
+        val maxPx = maxWidthPx(pkg)
+        if (maxPx <= 0 || r.width() <= maxPx) return r
+        val l = r.left + (r.width() - maxPx) / 2
+        return Rect(l, r.top, l + maxPx, r.bottom)
+    }
+
     /** Where a new window of [pkg] opens, before adoption refines it. */
     private fun initialBounds(pkg: String): Rect {
-        val rule = Rules.resolve(pkg, Prefs.rules) ?: return fit(Prefs.bounds(pkg) ?: defaultBounds())
-        return when {
-            rule.maximize -> workArea
-            rule.float == FloatMode.Always -> ruleBounds(rule)
+        val rule = Rules.resolve(pkg, Prefs.rules)
+        val r = when {
+            rule?.maximize == true -> workArea
+            rule?.float == FloatMode.Always -> ruleBounds(rule)
+            tilingEnabled -> nextTileBounds(pkg) ?: fit(Prefs.bounds(pkg) ?: defaultBounds())
             else -> fit(Prefs.bounds(pkg) ?: defaultBounds())
         }
+        return clampMaxWidth(r, pkg)
     }
 
     // ---- actions ----
@@ -2851,16 +3178,18 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
 
     /** Put the window there now, with no transition (used by drags, which draw their own). */
     fun applyBounds(t: Task, r: Rect) {
+        val target = if (t.id == fullscreenId) r else clampMaxWidth(r, t.pkg)
         minimized.remove(t.id)
-        if (!isLayout(r) && onScreen(r) && r.top >= workArea.top) Prefs.saveBounds(t.pkg, r)
-        Prefs.setMaximized(t.pkg, isMaximized(r))
-        ShellClient.request("resize", t.id, *rectArgs(r))
+        if (!isLayout(target) && onScreen(target) && target.top >= workArea.top) Prefs.saveBounds(t.pkg, target)
+        Prefs.setMaximized(t.pkg, isMaximized(target))
+        ShellClient.request("resize", t.id, *rectArgs(target))
         if (t.id != topId) ShellClient.request("focus", t.id)
         svc.scheduleRefresh(60)
     }
 
     fun launch(pkg: String) {
         hideMenu()
+        revealDock(false)
         tasks.firstOrNull { it.pkg == pkg }?.let { activate(it); return }
         val intent = ctx.packageManager.getLaunchIntentForPackage(pkg) ?: return
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -2890,6 +3219,7 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun activate(t: Task) {
+        revealDock(false)
         if (workspaceOf(t) != workspace) switchWorkspace(workspaceOf(t))
         // A tab clicked in the taskbar, dock or overview becomes its group's shown tab.
         groupOf[t.id]?.let { g -> groupActive[g] = t.id; syncGroupVisibility(g) }
@@ -2924,23 +3254,27 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     private fun place(t: Task, r: Rect) {
-        if (t.id in minimized) applyBounds(t, r) else decor.animateTo(t, r)
+        val target = clampMaxWidth(r, t.pkg)
+        if (t.id in minimized) applyBounds(t, target) else decor.animateTo(t, target)
     }
 
     fun toggleMaximize(t: Task) {
+        if (tilingEnabled && t.id !in floating) {
+            if (maximizedId == t.id) {
+                maximizedId = -1
+                layoutNow()
+            } else {
+                maximizedId = t.id
+                place(t, deskArea)
+            }
+            return
+        }
         if (isMaximized(t.bounds)) {
             place(t, restore.remove(t.id) ?: Prefs.bounds(t.pkg) ?: defaultBounds())
         } else {
             rememberNormal(t, t.bounds)
-            // A tiled window has no title bar, so it fills the desk itself instead of leaving room for one.
-            place(t, if (isTiled(t.id)) deskArea else workArea)
+            place(t, workArea)
         }
-    }
-
-    fun snap(t: Task, left: Boolean) {
-        val target = if (left) leftHalf() else rightHalf()
-        rememberNormal(t, t.bounds)
-        place(t, target)
     }
 
     fun restoreSize(t: Task) = place(t, restore.remove(t.id) ?: Prefs.bounds(t.pkg) ?: defaultBounds())
@@ -3018,8 +3352,13 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
      */
     private fun detachForMove(t: Task) {
         if (t.id == fullscreenId) exitFullscreen()
+        if (t.id == maximizedId) maximizedId = -1
         if (t.id == scratchpadId) scratchpadId = -1
         forgetGroupMember(t.id)
+        wsOf.remove(t.id)?.let { ws -> wsOrder[ws]?.remove(t.id) }
+        floating.remove(t.id)
+        savedFloat.remove(t.id)
+        restore.remove(t.id)
         minimized.remove(t.id)?.let { r -> ShellClient.request("resize", t.id, *rectArgs(r)) }
         if (wsParked.remove(t.id)) savedWs.remove(t.id)?.let { r -> ShellClient.request("resize", t.id, *rectArgs(r)) }
     }
@@ -3028,6 +3367,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         if (!helper) { toast("The window helper is offline"); return }
         detachForMove(t)
         inTransit[t.id] = android.os.SystemClock.uptimeMillis()
+        layoutNow()
+        updateDock()
+        updateDesktop()
         ShellClient.request("move", t.id, Display.DEFAULT_DISPLAY) { r ->
             if (r == null) {
                 inTransit.remove(t.id)
@@ -3067,10 +3409,10 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         }
     }
 
-    /** External displays that can take a window: switched on, showing their own content, not this desk's. */
+    /** External displays that can take a window: switched on, non-private, not this desk's. */
     private fun moveTargets(list: List<DisplayEntry>): List<DisplayEntry> = list
         .filter { it.id != Display.DEFAULT_DISPLAY && it.id != id && it.id != captureId }
-        .filter { it.ownContent && it.state == Display.STATE_ON }
+        .filter { (it.flags and Display.FLAG_PRIVATE) == 0 && it.state == Display.STATE_ON }
         .sortedBy { it.id }
 
     private fun displayLabel(d: DisplayEntry) = d.name.ifEmpty { "display ${d.id}" }
@@ -3116,6 +3458,9 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
         val live = tasks.firstOrNull { it.id == t.id } ?: return
         detachForMove(live)
         inTransit[live.id] = android.os.SystemClock.uptimeMillis()
+        layoutNow()
+        updateDock()
+        updateDesktop()
         ShellClient.request("move", live.id, target.id) { r ->
             if (r == null) {
                 inTransit.remove(live.id)
@@ -3130,11 +3475,37 @@ class Desk(val svc: DeskService, val display: Display, val captureId: Int = disp
     }
 
     fun showDesktop() {
-        val open = tasks.filter { it.id !in minimized && it.id !in groupHidden }
-        if (open.isEmpty()) tasks.filter { it.id !in groupHidden }.forEach(::activate) else open.forEach(::minimize)
+        hideMenu(); hideQuick(); hideHelp(); hideThemePicker(); hideClipboard(); hideOverview(); dismissPopup(); hideTip()
+        if (fullscreenId != -1) exitFullscreen()
+        val here = tasks.filter { workspaceOf(it) == workspace && it.id !in wsParked && it.id !in groupHidden }
+        val open = here.filter { it.id !in minimized }
+        if (open.isEmpty()) {
+            here.forEach(::activate)
+            if (here.isNotEmpty()) showOsd("Restored windows")
+        } else {
+            open.forEach(::minimize)
+            showOsd("Desktop")
+        }
     }
 
-    fun back() = ShellClient.request("sh", "input -d $id keyevent BACK")
+    fun navigateBack() {
+        when {
+            quakeOpen -> hideQuake()
+            switcherOpen -> switchCancel()
+            pickerOpen -> closePicker()
+            regionOpen -> closeRegion()
+            overviewOpen -> hideOverview()
+            helpOpen -> hideHelp()
+            menuOpen -> if (!menuBack()) hideMenu()
+            appsOpen -> hideMenu()
+            quickOpen -> hideQuick()
+            themeOpen -> hideThemePicker()
+            clipboardOpen -> hideClipboard()
+            else -> sendKey(KeyEvent.KEYCODE_BACK)
+        }
+    }
+
+    fun back() = navigateBack()
 
     fun togglePin(pkg: String) {
         val p = Prefs.pinned

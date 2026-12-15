@@ -28,15 +28,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -44,6 +42,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -107,6 +106,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontFamily
@@ -281,9 +281,10 @@ fun Glyph(icon: Icon, color: Color, size: Dp = 18.dp) = Canvas(Modifier.size(siz
 @Composable
 fun Label(
     text: String, size: TextUnit = 13.sp, color: Color = C.text, weight: FontWeight = FontWeight.Normal,
-    modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Start,
+    modifier: Modifier = Modifier, maxLines: Int = 1, align: TextAlign = TextAlign.Start, mono: Boolean = false,
 ) = BasicText(
-    text, modifier, TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = align),
+    text, modifier,
+    TextStyle(color = color, fontSize = size, fontWeight = weight, textAlign = align, fontFamily = if (mono) FontFamily.Monospace else FontFamily.Default),
     maxLines = maxLines, overflow = TextOverflow.Ellipsis,
 )
 
@@ -307,7 +308,7 @@ fun Modifier.mouseClick(onSecondary: (() -> Unit)? = null, onTertiary: (() -> Un
 
 @Composable
 fun HoverBox(
-    modifier: Modifier = Modifier, selected: Boolean = false, radius: Dp = 10.dp,
+    modifier: Modifier = Modifier, selected: Boolean = false, radius: Dp = 0.dp,
     onSecondary: (() -> Unit)? = null, onTertiary: (() -> Unit)? = null, onHover: ((Boolean) -> Unit)? = null,
     onClick: () -> Unit, content: @Composable () -> Unit,
 ) {
@@ -427,48 +428,56 @@ private fun BarSectionRow(
 @Composable
 private fun BarWidgetContent(desk: Desk, w: BarWidget) {
     when (w) {
-        BarWidget.MENU -> HoverBox(Modifier.size(30.dp, 28.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { StartGlyph() }
+        BarWidget.MENU -> HoverBox(Modifier.size(26.dp, 24.dp), selected = desk.menuOpen, onClick = { desk.toggleMenu() }) { OmarchyGlyph() }
         BarWidget.WORKSPACES -> WorkspacePills(desk)
         BarWidget.APPS -> if (!desk.dockEnabled) {
             Row(Modifier.horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
                 desk.entries.forEach { e -> key(e.pkg) { AppButton(desk, e) } }
             }
         }
-        BarWidget.CLOCK -> HoverBox(Modifier.height(30.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) {
+        BarWidget.CLOCK -> HoverBox(Modifier.height(24.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) {
             Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (Notifs.list.isNotEmpty()) {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(C.accent))
-                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.size(5.dp).clip(CircleShape).background(C.accent))
+                    Spacer(Modifier.width(7.dp))
                 }
                 Clock()
             }
         }
         BarWidget.MIRROR -> if (desk.bridged) {
             // The monitor is mirroring the phone and the desk draws through the bridge (Android 17).
-            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.field).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                Label("mirrored", 11.sp, C.dim, FontWeight.Medium)
+            Box(Modifier.background(C.field).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                Label("mirrored", 10.sp, C.dim, FontWeight.Medium, mono = true)
             }
         }
-        BarWidget.HELPER -> if (!desk.helper) {
-            Box(Modifier.clip(RoundedCornerShape(6.dp)).background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 8.dp, vertical = 3.dp)) {
-                Label("helper offline", 11.sp, C.accent, FontWeight.Medium)
+        BarWidget.HELPER -> Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (desk.recordingPath != null) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(C.danger))
             }
-        } else {
-            Box(Modifier.size(6.dp).clip(CircleShape).background(C.ok))
+            if (desk.nightLight) {
+                Glyph(Icon.Moon, C.accent, 11.dp)
+            }
+            if (!desk.helper) {
+                Box(Modifier.background(C.accent.copy(alpha = 0.2f)).padding(horizontal = 6.dp, vertical = 2.dp)) {
+                    Label("offline", 10.sp, C.accent, FontWeight.Medium, mono = true)
+                }
+            } else {
+                Box(Modifier.size(5.dp).clip(CircleShape).background(C.ok))
+            }
         }
-        BarWidget.GEAR -> HoverBox(Modifier.size(28.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) { Glyph(Icon.Gear, C.text, 15.dp) }
+        BarWidget.GEAR -> HoverBox(Modifier.size(24.dp), selected = desk.quickOpen, onClick = { desk.toggleQuick() }) { Glyph(Icon.Gear, C.text, 13.dp) }
     }
 }
 
-/** Omarchy-style workspace indicators: plain numbers, the active one in the accent colour. */
+/** Omarchy Waybar-style workspace indicators: crisp monospace numbers with an accent underline on active. */
 @Composable
 private fun WorkspacePills(desk: Desk) {
-    Row(horizontalArrangement = Arrangement.spacedBy(1.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
         for (i in 1..desk.wsCount) {
             val active = i == desk.workspace
             val occupied = desk.workspaceHasWindows(i)
             Box(
-                Modifier.size(20.dp).clip(RoundedCornerShape(5.dp))
+                Modifier.size(22.dp, 24.dp)
                     .background(if (active) C.active else Color.Transparent)
                     .mouseClick { desk.switchWorkspace(i) },
                 contentAlignment = Alignment.Center,
@@ -476,8 +485,12 @@ private fun WorkspacePills(desk: Desk) {
                 Label(
                     "$i", 11.sp,
                     if (active) C.accent else if (occupied) C.text else C.dim,
-                    if (active) FontWeight.SemiBold else FontWeight.Normal,
+                    if (active) FontWeight.Bold else FontWeight.Normal,
+                    mono = true,
                 )
+                if (active) {
+                    Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(C.accent))
+                }
             }
         }
     }
@@ -508,42 +521,65 @@ private fun AppButton(desk: Desk, e: BarEntry) {
     }
 }
 
+/** Minimal geometric Omarchy emblem (Arch-inspired delta + ring), replacing the old Windows 4-square logo. */
 @Composable
-private fun StartGlyph() = Canvas(Modifier.size(20.dp)) {
-    val s = size.width * 0.44f
-    val g = size.width - 2 * s
-    val r = CornerRadius(s * 0.28f)
-    for (i in 0..3) {
-        drawRoundRect(
-            if (i == 0) C.accent else C.text,
-            Offset((i % 2) * (s + g), (i / 2) * (s + g)), Size(s, s), r,
-        )
+private fun OmarchyGlyph() = Canvas(Modifier.size(16.dp)) {
+    val w = size.width
+    val h = size.height
+    val st = Stroke(w * 0.13f, cap = StrokeCap.Square)
+    val p = Path().apply {
+        moveTo(w * 0.5f, h * 0.1f)
+        lineTo(w * 0.88f, h * 0.86f)
+        lineTo(w * 0.64f, h * 0.86f)
+        lineTo(w * 0.5f, h * 0.58f)
+        lineTo(w * 0.36f, h * 0.86f)
+        lineTo(w * 0.12f, h * 0.86f)
+        close()
     }
+    drawPath(p, C.accent)
+    drawCircle(C.bg, w * 0.11f, Offset(w * 0.5f, h * 0.44f))
+    drawCircle(C.text, w * 0.05f, Offset(w * 0.5f, h * 0.44f), style = st)
 }
 
 @Composable
 private fun Clock() {
     val ctx = LocalContext.current
     val now by produceState(System.currentTimeMillis()) {
-        while (true) { value = System.currentTimeMillis(); delay(1000) }
-    }
-    val battery by produceState(-1) {
         while (true) {
-            val i = ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            value = i?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
-            delay(30_000)
+            val t = System.currentTimeMillis()
+            value = t
+            delay(60_000L - (t % 60_000L) + 50L)
         }
     }
-    val time = remember(now / 1000) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
-    val date = remember(now / 60000) { SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)) }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (battery >= 0) {
-            Label("$battery%", 11.sp, C.dim)
-            Spacer(Modifier.width(10.dp))
+    var battery by remember {
+        mutableStateOf(
+            ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+                ?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1,
+        )
+    }
+    DisposableEffect(ctx) {
+        val rx = object : android.content.BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                val lvl = i.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                if (lvl != battery) battery = lvl
+            }
         }
-        Label(time, 12.sp, C.text, FontWeight.Medium)
+        ctx.registerReceiver(rx, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        onDispose { try { ctx.unregisterReceiver(rx) } catch (_: Exception) {} }
+    }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("EEE d MMM", Locale.getDefault()) }
+    val minute = now / 60_000L
+    val time = remember(minute) { timeFmt.format(Date(now)) }
+    val date = remember(minute) { dateFmt.format(Date(now)) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Label(date, 11.sp, C.dim, mono = true)
         Spacer(Modifier.width(8.dp))
-        Label(date, 10.sp, C.dim)
+        Label(time, 11.sp, C.text, FontWeight.SemiBold, mono = true)
+        if (battery >= 0) {
+            Spacer(Modifier.width(10.dp))
+            Label("$battery%", 10.sp, C.dim, mono = true)
+        }
     }
 }
 
@@ -590,17 +626,17 @@ fun DockContent(desk: Desk) {
         order.add(to, order.removeAt(from))
         desk.reorderPinned(order)
     }
-    val shape = RoundedCornerShape(18.dp)
+    val shape = RoundedCornerShape(0.dp)
     Box(Modifier.hoverable(src)) {
         Appear(TransformOrigin(0.5f, 1f)) {
             Row(
-                Modifier.clip(shape).background(C.surface.copy(alpha = 0.94f)).border(1.dp, C.stroke, shape)
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                Modifier.clip(shape).background(C.bg.copy(alpha = 0.94f)).border(1.dp, C.stroke, shape)
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                HoverBox(Modifier.size(44.dp), selected = desk.appsOpen, onClick = { desk.toggleApps() }) { StartGlyph() }
-                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(26.dp).background(C.stroke))
+                HoverBox(Modifier.size(40.dp), selected = desk.appsOpen, onClick = { desk.toggleApps() }) { OmarchyGlyph() }
+                Box(Modifier.padding(horizontal = 4.dp).width(1.dp).height(22.dp).background(C.stroke))
                 desk.entries.forEachIndexed { i, e ->
                     key(e.pkg) { DockButton(desk, e, i, pins, drag, onDrop = ::drop) }
                 }
@@ -612,6 +648,7 @@ fun DockContent(desk: Desk) {
 @Composable
 private fun DockButton(desk: Desk, e: BarEntry, index: Int, pins: Int, drag: DockDrag, onDrop: (Int, Int) -> Unit) {
     val app = Apps.get(desk.ctx, e.pkg) ?: return
+    val view = LocalView.current
     var x by remember { mutableStateOf(0) }
     var hovered by remember { mutableStateOf(false) }
     val itemW = with(LocalDensity.current) { 48.dp.toPx() }
@@ -634,7 +671,11 @@ private fun DockButton(desk: Desk, e: BarEntry, index: Int, pins: Int, drag: Doc
     val indicator by animateDpAsState(if (e.focused) 16.dp else if (e.running) 6.dp else 0.dp, label = "dockIndicator")
     HoverBox(
         Modifier.size(46.dp, 44.dp)
-            .onGloballyPositioned { x = it.positionInWindow().x.toInt() }
+            .onGloballyPositioned {
+                val loc = IntArray(2)
+                view.getLocationOnScreen(loc)
+                x = loc[0] + it.positionInWindow().x.toInt()
+            }
             .zIndex(if (mine) 1f else 0f)
             .graphicsLayer {
                 translationX = if (mine) drag.dx else shift
@@ -684,7 +725,7 @@ private fun DockButton(desk: Desk, e: BarEntry, index: Int, pins: Int, drag: Doc
                 Modifier.align(Alignment.Center).size(30.dp)
                     .graphicsLayer { translationY = -3.dp.toPx() * lift; scaleX = 1f + 0.1f * lift; scaleY = 1f + 0.1f * lift },
             )
-            Box(Modifier.align(Alignment.BottomCenter).padding(bottom = 2.dp).size(indicator, 3.dp).clip(RoundedCornerShape(2.dp)).background(if (e.focused) C.accent else C.dim))
+            Box(Modifier.align(Alignment.BottomCenter).size(indicator, 2.dp).background(if (e.focused) C.accent else C.dim))
             if (drag.active && drag.to == index && drag.from != index) {
                 // Where the dragged icon will land.
                 Box(
@@ -696,52 +737,106 @@ private fun DockButton(desk: Desk, e: BarEntry, index: Int, pins: Int, drag: Doc
     }
 }
 
-// ---------------------------------------------------------------- start menu
+// ---------------------------------------------------------------- Omarchy menu & Walker app launcher
 
-/** One row of the Omarchy-style menu: a section header or an action with an optional key hint. */
-class MenuRow(val label: String, val hint: String = "", val header: Boolean = false, val action: (() -> Unit)? = null)
+/** One row of the Omarchy menu: a section header, a submenu category, or an action. */
+class MenuRow(
+    val label: String,
+    val hint: String = "",
+    val header: Boolean = false,
+    val submenu: Boolean = false,
+    val action: (() -> Unit)? = null,
+)
 
-/** Omarchy's menu: a compact, searchable list of sections and actions, driven by keys or the mouse. */
+/**
+ * Omarchy's menu (omarchy-menu / Walker style): compact, hierarchical, sharp-bordered with the
+ * theme's accent, searchable across every action, and driven by keys or the mouse.
+ */
 @Composable
 fun MenuContent(desk: Desk) {
     val visible = desk.menuRows()
+    val category = desk.menuCategory
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
-    val shape = RoundedCornerShape(12.dp)
-    Column(Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(vertical = 6.dp)) {
+    Column(
+        Modifier.fillMaxWidth().heightIn(max = 460.dp)
+            .background(C.bg.copy(alpha = 0.96f))
+            .border(2.dp, C.accent)
+            .padding(vertical = 8.dp),
+    ) {
+        if (category != null && desk.menuQuery.isEmpty()) {
+            Row(
+                Modifier.fillMaxWidth()
+                    .mouseClick { desk.menuBack() }
+                    .padding(horizontal = 14.dp, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Label("← $category", 11.sp, C.accent, FontWeight.SemiBold, mono = true)
+            }
+        }
         Row(
-            Modifier.fillMaxWidth().padding(horizontal = 10.dp).clip(RoundedCornerShape(8.dp)).background(C.field)
-                .padding(horizontal = 10.dp, vertical = 7.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .background(C.surface)
+                .border(1.dp, C.stroke)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(Icon.Search, C.dim, 13.dp)
+            Label(">", 13.sp, C.accent, FontWeight.Bold, mono = true)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-                if (desk.menuQuery.isEmpty()) Label("Search", 12.sp, C.dim)
+                if (desk.menuQuery.isEmpty()) {
+                    Label(if (category == null) "Omarchy menu…" else "Filter $category…", 13.sp, C.dim, mono = true)
+                }
                 BasicTextField(
                     desk.menuQuery, { desk.updateMenuQuery(it) }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                    textStyle = TextStyle(color = C.text, fontSize = 12.sp), cursorBrush = SolidColor(C.accent),
+                    textStyle = TextStyle(color = C.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                    cursorBrush = SolidColor(C.accent),
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         Column(Modifier.verticalScroll(rememberScrollState())) {
+            if (visible.isEmpty()) {
+                Box(Modifier.fillMaxWidth().padding(vertical = 18.dp), contentAlignment = Alignment.Center) {
+                    Label("No matching actions", 12.sp, C.dim, mono = true)
+                }
+            }
             visible.forEachIndexed { i, row ->
                 if (row.header) {
-                    Label(row.label.uppercase(), 10.sp, C.dim, FontWeight.SemiBold, Modifier.padding(start = 14.dp, top = 10.dp, bottom = 4.dp))
+                    Label(row.label.uppercase(), 10.sp, C.dim, FontWeight.SemiBold, Modifier.padding(start = 14.dp, top = 8.dp, bottom = 4.dp), mono = true)
                 } else {
+                    val selected = i == desk.menuIndex
                     val src = remember { MutableInteractionSource() }
                     val hovered by src.collectIsHoveredAsState()
                     Row(
                         Modifier.fillMaxWidth()
-                            .background(if (i == desk.menuIndex) C.active else if (hovered) C.hover else Color.Transparent)
+                            .background(if (selected) C.active else if (hovered) C.hover else Color.Transparent)
                             .hoverable(src)
-                            .mouseClick { desk.hideMenu(); row.action?.invoke() }
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .mouseClick {
+                                if (row.submenu) {
+                                    row.action?.invoke()
+                                } else {
+                                    desk.hideMenu()
+                                    row.action?.invoke()
+                                }
+                            },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Label(row.label, 13.sp, C.text, modifier = Modifier.weight(1f))
-                        if (row.hint.isNotEmpty()) Label(row.hint, 10.sp, C.dim)
+                        Box(Modifier.width(3.dp).height(34.dp).background(if (selected) C.accent else Color.Transparent))
+                        Row(
+                            Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Label(
+                                row.label, 13.sp,
+                                if (selected) C.accent else C.text,
+                                if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f), mono = true,
+                            )
+                            if (row.submenu) {
+                                Label("›", 14.sp, if (selected) C.accent else C.dim, mono = true)
+                            }
+                        }
                     }
                 }
             }
@@ -749,98 +844,114 @@ fun MenuContent(desk: Desk) {
     }
 }
 
+/**
+ * Walker-style Omarchy app launcher (Super+Space): sharp-bordered, centered, single-column
+ * searchable app list with instant keyboard navigation (Up/Down/Enter/Esc) and live search results.
+ */
 @Composable
-fun StartMenuContent(desk: Desk) {
-    var q by remember { mutableStateOf("") }
-    val apps = Apps.all
-    val filtered = remember(q, apps) {
-        if (q.isBlank()) apps else apps.filter { it.label.contains(q.trim(), ignoreCase = true) }
-    }
-    val extras = remember(q) { Search.results(q) }
-    fun run(r: Search.Result) { desk.hideMenu(); r.action(desk) }
+fun AppLauncherContent(desk: Desk) {
+    val apps = desk.filteredApps()
+    val extras = desk.launcherExtras()
+    val running = remember(desk.entries) { desk.entries.filter { it.running }.map { it.pkg }.toSet() }
+    val listState = rememberLazyListState()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (_: Exception) {} }
-    val shape = RoundedCornerShape(20.dp)
-    Appear {
+    LaunchedEffect(desk.appsIndex, apps.size, extras.size) {
+        val total = apps.size + extras.size
+        if (total > 0) listState.animateScrollToItem(desk.appsIndex.coerceIn(0, total - 1))
+    }
     Column(
-        Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp)
-            .onPreviewKeyEvent {
-                if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
-                when (it.key) {
-                    Key.Escape -> { desk.hideMenu(); true }
-                    Key.Enter, Key.NumPadEnter -> {
-                        // Apps win when the text matches one; otherwise the first other result (sum, setting, web).
-                        val a = if (q.isBlank()) null else filtered.firstOrNull()
-                        if (a != null) desk.launch(a.pkg) else extras.firstOrNull()?.let(::run)
-                        true
-                    }
-                    else -> false
-                }
-            },
+        Modifier.fillMaxSize()
+            .background(C.bg.copy(alpha = 0.96f))
+            .border(2.dp, C.accent)
+            .padding(vertical = 8.dp),
     ) {
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.field).padding(horizontal = 14.dp, vertical = 12.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+                .background(C.surface)
+                .border(1.dp, C.stroke)
+                .padding(horizontal = 10.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(Icon.Search, C.dim, 16.dp)
-            Spacer(Modifier.width(12.dp))
+            Label(">", 14.sp, C.accent, FontWeight.Bold, mono = true)
+            Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-                if (q.isEmpty()) Label("Search apps, settings and the web, or type a sum", 15.sp, C.dim)
+                if (desk.appsQuery.isEmpty()) Label("Search apps…", 13.sp, C.dim, mono = true)
                 BasicTextField(
-                    q, { q = it }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
-                    textStyle = TextStyle(color = C.text, fontSize = 15.sp), cursorBrush = SolidColor(C.accent),
+                    desk.appsQuery, { desk.updateAppsQuery(it) }, Modifier.fillMaxWidth().focusRequester(focus), singleLine = true,
+                    textStyle = TextStyle(color = C.text, fontSize = 13.sp, fontFamily = FontFamily.Monospace),
+                    cursorBrush = SolidColor(C.accent),
                 )
             }
         }
-        Spacer(Modifier.height(14.dp))
-        if (extras.isNotEmpty()) {
-            Column(Modifier.fillMaxWidth().padding(bottom = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                extras.take(5).forEach { r ->
-                    HoverBox(Modifier.fillMaxWidth().height(44.dp), radius = 12.dp, onClick = { run(r) }) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Glyph(r.icon, C.dim, 16.dp)
-                            Spacer(Modifier.width(12.dp))
-                            Label(r.title, 14.sp, C.text, modifier = Modifier.weight(1f))
-                            Label(r.hint, 12.sp, C.dim)
-                        }
-                    }
-                }
-            }
-        }
-        Label(if (q.isBlank()) "All apps" else "Apps", 12.sp, C.dim, FontWeight.Medium, Modifier.padding(start = 6.dp, bottom = 6.dp))
-        if (filtered.isEmpty()) {
+        Spacer(Modifier.height(6.dp))
+        if (apps.isEmpty() && extras.isEmpty()) {
             Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Label(if (apps.isEmpty()) "Loading apps…" else "No apps match \"$q\"", 13.sp, C.dim)
+                Label(if (Apps.all.isEmpty()) "Loading apps…" else "No matches for \"${desk.appsQuery}\"", 12.sp, C.dim, mono = true)
             }
         } else {
-            LazyVerticalGrid(GridCells.Fixed(5), Modifier.weight(1f).fillMaxWidth()) {
-                items(filtered, key = { it.pkg }) { app ->
-                    HoverBox(
-                        Modifier.padding(3.dp).fillMaxWidth().height(96.dp), radius = 12.dp,
-                        onSecondary = { desk.togglePin(app.pkg) }, onClick = { desk.launch(app.pkg) },
+            LazyColumn(Modifier.weight(1f).fillMaxWidth(), state = listState) {
+                itemsIndexed(apps, key = { _, a -> a.pkg }) { i, app ->
+                    val selected = i == desk.appsIndex
+                    val src = remember { MutableInteractionSource() }
+                    val hovered by src.collectIsHoveredAsState()
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (selected) C.active else if (hovered) C.hover else Color.Transparent)
+                            .hoverable(src)
+                            .mouseClick(onSecondary = { desk.togglePin(app.pkg) }, onClick = { desk.launch(app.pkg) }),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(6.dp)) {
-                            Image(app.icon, null, Modifier.size(44.dp))
-                            Spacer(Modifier.height(8.dp))
-                            Label(app.label, 12.sp, C.text, maxLines = 1, align = TextAlign.Center)
+                        Box(Modifier.width(3.dp).height(40.dp).background(if (selected) C.accent else Color.Transparent))
+                        Row(
+                            Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Image(app.icon, null, Modifier.size(24.dp))
+                            Spacer(Modifier.width(12.dp))
+                            Label(
+                                app.label, 13.sp,
+                                if (selected) C.accent else C.text,
+                                if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f), mono = true,
+                            )
+                            if (app.pkg in running) {
+                                Box(Modifier.size(6.dp).clip(CircleShape).background(C.accent))
+                            }
+                        }
+                    }
+                }
+                itemsIndexed(extras) { ei, r ->
+                    val idx = apps.size + ei
+                    val selected = idx == desk.appsIndex
+                    val src = remember { MutableInteractionSource() }
+                    val hovered by src.collectIsHoveredAsState()
+                    Row(
+                        Modifier.fillMaxWidth()
+                            .background(if (selected) C.active else if (hovered) C.hover else Color.Transparent)
+                            .hoverable(src)
+                            .mouseClick { desk.hideMenu(); r.action(desk) },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(Modifier.width(3.dp).height(40.dp).background(if (selected) C.accent else Color.Transparent))
+                        Row(
+                            Modifier.weight(1f).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Glyph(r.icon, if (selected) C.accent else C.dim, 16.dp)
+                            Spacer(Modifier.width(12.dp))
+                            Label(
+                                r.title, 13.sp,
+                                if (selected) C.accent else C.text,
+                                if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                modifier = Modifier.weight(1f), mono = true,
+                            )
+                            Label(r.hint, 11.sp, C.dim, mono = true)
                         }
                     }
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Pill("HyperDesk settings") {
-                desk.hideMenu()
-                desk.launch(desk.ctx.packageName)
-            }
-            if (desk.helper) {
-                Pill(if (desk.panelOff) "Turn phone screen on" else "Turn phone screen off") { desk.setPanel(desk.panelOff) }
-            }
-            Spacer(Modifier.weight(1f))
-            Label("Right-click an app to pin it", 11.sp, C.dim)
-        }
-    }
     }
 }
 
@@ -850,9 +961,9 @@ fun Pill(text: String, accent: Boolean = false, onClick: () -> Unit) {
     val hovered by src.collectIsHoveredAsState()
     val bg = if (accent) C.accent else if (hovered) C.active else C.field
     Box(
-        Modifier.clip(RoundedCornerShape(10.dp)).background(bg).hoverable(src).mouseClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
-    ) { Label(text, 13.sp, if (accent) C.onAccent else C.text, FontWeight.Medium) }
+        Modifier.background(bg).border(1.dp, if (accent) C.accent else C.stroke).hoverable(src).mouseClick(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) { Label(text, 12.sp, if (accent) C.onAccent else C.text, FontWeight.Medium, mono = true) }
 }
 
 // ---------------------------------------------------------------- quake console
@@ -904,7 +1015,7 @@ fun QuakeConsoleContent(desk: Desk) {
         }
         Spacer(Modifier.height(8.dp))
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(C.field)
+            Modifier.fillMaxWidth().background(C.surface).border(1.dp, C.stroke)
                 .padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -924,16 +1035,15 @@ fun QuakeConsoleContent(desk: Desk) {
 
 @Composable
 fun PopupContent(items: List<MenuItem>, dismiss: () -> Unit) {
-    val shape = RoundedCornerShape(14.dp)
     Appear(TransformOrigin(0f, 1f)) {
-    Column(Modifier.width(240.dp).clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(6.dp)) {
+    Column(Modifier.width(240.dp).background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent).padding(4.dp)) {
         items.forEach { item ->
             val src = remember { MutableInteractionSource() }
             val hovered by src.collectIsHoveredAsState()
             Box(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(if (hovered) C.hover else Color.Transparent)
-                    .hoverable(src).mouseClick { dismiss(); item.action() }.padding(horizontal = 12.dp, vertical = 10.dp),
-            ) { Label(item.label, 13.sp, if (item.danger) C.danger else C.text) }
+                Modifier.fillMaxWidth().background(if (hovered) C.active else Color.Transparent)
+                    .hoverable(src).mouseClick { dismiss(); item.action() }.padding(horizontal = 12.dp, vertical = 8.dp),
+            ) { Label(item.label, 12.sp, if (item.danger) C.danger else C.text, mono = true) }
         }
     }
     }
@@ -942,53 +1052,11 @@ fun PopupContent(items: List<MenuItem>, dismiss: () -> Unit) {
 // ---------------------------------------------------------------- desktop
 
 /**
- * What the desktop layer is for: the wallpaper's right-click menu and the pinned apps.
- *
- * The window holding this is only as large as the free wallpaper (Desk.updateDesktop): a full desk
- * without windows, the left icon strip otherwise, and nothing at all when a window covers that strip.
- * So the touchable area never lies over an app window, and window content keeps its clicks.
+ * Clean wallpaper right-click surface (active only while the workspace has no open windows).
  */
 @Composable
 fun DesktopContent(desk: Desk) {
-    Box(Modifier.fillMaxSize()) {
-        // Behind the icons: a right-click (or a long press) on empty wallpaper opens the menu.
-        Box(Modifier.fillMaxSize().desktopMenu(desk))
-        DesktopIcons(desk)
-    }
-}
-
-/** The pinned apps, one column down the left edge of the wallpaper. */
-@Composable
-private fun DesktopIcons(desk: Desk) {
-    Column(
-        Modifier.width(96.dp).verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        desk.entries.forEach { e -> if (e.pinned) key(e.pkg) { DesktopIcon(desk, e.pkg) } }
-    }
-}
-
-@Composable
-private fun DesktopIcon(desk: Desk, pkg: String) {
-    val app = Apps.get(desk.ctx, pkg) ?: return
-    var at by remember { mutableStateOf(IntOffset.Zero) }
-    HoverBox(
-        Modifier.size(88.dp, 96.dp)
-            .onGloballyPositioned { at = IntOffset(it.positionInWindow().x.toInt(), it.positionInWindow().y.toInt()) },
-        radius = 12.dp,
-        onSecondary = { desk.showIconMenu(pkg, at.x, at.y + desk.deskArea.top) },
-        onClick = { desk.launch(pkg) },
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Image(app.icon, app.label, Modifier.size(44.dp))
-            Spacer(Modifier.height(6.dp))
-            Box(
-                Modifier.clip(RoundedCornerShape(6.dp)).background(C.surface.copy(alpha = 0.72f))
-                    .padding(horizontal = 5.dp, vertical = 2.dp),
-            ) { Label(app.label, 11.sp, C.text, maxLines = 2, align = TextAlign.Center) }
-        }
-    }
+    Box(Modifier.fillMaxSize().desktopMenu(desk))
 }
 
 /** Right-click or long-press anywhere in this element, with the press position in the desk's coordinates. */
@@ -1005,33 +1073,31 @@ private fun Modifier.desktopMenu(desk: Desk): Modifier = pointerInput(desk) {
 
 @Composable
 fun SwitcherContent(desk: Desk) {
-    val shape = RoundedCornerShape(20.dp)
     Appear(TransformOrigin(0.5f, 0.5f)) {
         Row(
-            Modifier.clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(14.dp),
+            Modifier.background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent).padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             desk.switcher.take(8).forEachIndexed { i, t ->
                 val app = Apps.get(desk.ctx, t.pkg)
                 val sel = i == desk.switcherIndex
-                val cell = RoundedCornerShape(14.dp)
-                val ring by animateColorAsState(if (sel) C.accent else Color.Transparent, tween(110), label = "ring")
+                val ring by animateColorAsState(if (sel) C.accent else C.stroke, tween(110), label = "ring")
                 Column(
-                    Modifier.width(236.dp).clip(cell).background(if (sel) C.active else Color.Transparent).border(2.dp, ring, cell).padding(10.dp),
+                    Modifier.width(236.dp).background(if (sel) C.active else C.surface).border(if (sel) 2.dp else 1.dp, ring).padding(8.dp),
                 ) {
                     Box(
-                        Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(8.dp)).background(C.preview),
+                        Modifier.fillMaxWidth().height(132.dp).background(C.preview),
                         contentAlignment = Alignment.Center,
                     ) {
                         val p = desk.previews[t.id]
                         if (p != null) Image(p, null, Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
                         else if (app != null) Image(app.icon, null, Modifier.size(48.dp))
                     }
-                    Spacer(Modifier.height(10.dp))
+                    Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (app != null) Image(app.icon, null, Modifier.size(18.dp))
+                        if (app != null) Image(app.icon, null, Modifier.size(16.dp))
                         Spacer(Modifier.width(8.dp))
-                        Label(app?.label ?: t.pkg, 12.sp, if (sel) C.text else C.dim, if (sel) FontWeight.Medium else FontWeight.Normal)
+                        Label(app?.label ?: t.pkg, 12.sp, if (sel) C.accent else C.dim, if (sel) FontWeight.SemiBold else FontWeight.Normal, mono = true)
                     }
                 }
             }
@@ -1234,9 +1300,8 @@ fun ColourPickerContent(desk: Desk) {
 
 @Composable
 fun ToastContent(text: String) {
-    val shape = RoundedCornerShape(12.dp)
-    Box(Modifier.clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(horizontal = 18.dp, vertical = 12.dp)) {
-        Label(text, 13.sp, C.text, FontWeight.Medium)
+    Box(Modifier.background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent).padding(horizontal = 16.dp, vertical = 10.dp)) {
+        Label(text, 12.sp, C.text, FontWeight.Medium, mono = true)
     }
 }
 
@@ -1257,9 +1322,8 @@ data class Osd(
 @Composable
 fun OsdContent(osd: Osd?, onAction: () -> Unit = {}) {
     if (osd == null) return
-    val shape = RoundedCornerShape(14.dp)
     Row(
-        Modifier.clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent).padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val badge = osd.badge
@@ -1267,21 +1331,21 @@ fun OsdContent(osd: Osd?, onAction: () -> Unit = {}) {
         val level = osd.level
         when {
             badge != null -> Box(
-                Modifier.size(26.dp).clip(RoundedCornerShape(8.dp)).background(osd.tint),
+                Modifier.size(24.dp).background(osd.tint),
                 contentAlignment = Alignment.Center,
-            ) { Label(badge, 14.sp, C.onAccent, FontWeight.SemiBold) }
-            icon != null -> Glyph(icon, osd.tint, 20.dp)
+            ) { Label(badge, 13.sp, C.onAccent, FontWeight.Bold, mono = true) }
+            icon != null -> Glyph(icon, osd.tint, 18.dp)
             level != null -> LevelBar(level)
-            else -> Box(Modifier.size(9.dp).clip(CircleShape).background(osd.tint))
+            else -> Box(Modifier.size(8.dp).background(osd.tint))
         }
         Spacer(Modifier.width(10.dp))
-        Label(osd.text, 13.sp, C.text, FontWeight.Medium)
+        Label(osd.text, 12.sp, C.text, FontWeight.Medium, mono = true)
         osd.action?.let {
             Spacer(Modifier.width(12.dp))
             Box(
-                Modifier.clip(RoundedCornerShape(8.dp)).background(C.accent).mouseClick { onAction() }
+                Modifier.background(C.accent).mouseClick { onAction() }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
-            ) { Label(it, 12.sp, C.onAccent, FontWeight.SemiBold) }
+            ) { Label(it, 11.sp, C.onAccent, FontWeight.Bold, mono = true) }
         }
     }
 }
@@ -1296,32 +1360,30 @@ private fun LevelBar(level: Float) {
 
 @Composable
 fun TipContent(text: String, preview: androidx.compose.ui.graphics.ImageBitmap? = null) {
-    val shape = RoundedCornerShape(if (preview != null) 12.dp else 8.dp)
     Appear {
-        Column(Modifier.clip(shape).background(C.tip).border(1.dp, C.stroke, shape).padding(if (preview != null) 8.dp else 0.dp)) {
+        Column(Modifier.background(C.tip).border(1.dp, C.accent).padding(if (preview != null) 6.dp else 0.dp)) {
             if (preview != null) {
                 Image(
-                    preview, null, Modifier.size(240.dp, 140.dp).clip(RoundedCornerShape(8.dp)).background(Color.Black),
+                    preview, null, Modifier.size(240.dp, 140.dp).background(Color.Black),
                     contentScale = androidx.compose.ui.layout.ContentScale.Fit,
                 )
                 Spacer(Modifier.height(6.dp))
-                Label(text, 12.sp, C.text, FontWeight.Medium, Modifier.padding(horizontal = 4.dp, vertical = 2.dp))
+                Label(text, 11.sp, C.text, FontWeight.Medium, Modifier.padding(horizontal = 4.dp, vertical = 2.dp), mono = true)
             } else {
-                Label(text, 12.sp, C.text, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp))
+                Label(text, 11.sp, C.text, modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp), mono = true)
             }
         }
     }
 }
 
-// ---------------------------------------------------------------- notifications
+// ---------------------------------------------------------------- notifications (Mako style)
 
 @Composable
 fun NotifToastContent(desk: Desk) {
     val n = desk.toastNotif ?: return
-    val shape = RoundedCornerShape(16.dp)
     key(n.key, n.time) {
         Appear(TransformOrigin(1f, 0f)) {
-            Box(Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.stroke, shape)) {
+            Box(Modifier.fillMaxWidth().background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent)) {
                 NotifRow(desk, n, Modifier.padding(4.dp), big = true)
             }
         }
@@ -1358,11 +1420,11 @@ private fun NotifRow(desk: Desk, n: Notif, modifier: Modifier = Modifier, big: B
 fun CallBannerContent(desk: Desk) {
     val n = desk.callNotif ?: return
     val app = Apps.get(desk.ctx, n.pkg)
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(0.dp)
     key(n.key) {
         Appear(TransformOrigin(0.5f, 0f)) {
             Row(
-                Modifier.width(440.dp).clip(shape).background(C.surface).border(1.dp, C.stroke, shape)
+                Modifier.width(440.dp).clip(shape).background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent, shape)
                     .then(if (n.actions.isEmpty()) Modifier.mouseClick { desk.openCall(n) } else Modifier)
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1435,17 +1497,26 @@ fun QuickPanelContent(desk: Desk) {
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
         audio.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
     }
-    val now by produceState(System.currentTimeMillis()) { while (true) { value = System.currentTimeMillis(); delay(1000) } }
-    val time = remember(now / 1000) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now)) }
-    val date = remember(now / 60000) { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()).format(Date(now)) }
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            val t = System.currentTimeMillis()
+            value = t
+            delay(60_000L - (t % 60_000L) + 50L)
+        }
+    }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val dateFmt = remember { SimpleDateFormat("EEEE, d MMMM", Locale.getDefault()) }
+    val minute = now / 60_000L
+    val time = remember(minute) { timeFmt.format(Date(now)) }
+    val date = remember(minute) { dateFmt.format(Date(now)) }
     val battery = remember {
         ctx.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
     }
-    val shape = RoundedCornerShape(20.dp)
+    val shape = RoundedCornerShape(0.dp)
     Appear(TransformOrigin(1f, 1f)) {
         Column(
-            Modifier.fillMaxWidth().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxWidth().clip(shape).background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent, shape).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f)) {
@@ -1481,7 +1552,7 @@ fun QuickPanelContent(desk: Desk) {
             }
 
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.field).padding(horizontal = 14.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().background(C.surface).border(1.dp, C.stroke).padding(horizontal = 12.dp, vertical = 9.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Glyph(Icon.Volume, C.text, 18.dp)
@@ -1504,7 +1575,7 @@ fun QuickPanelContent(desk: Desk) {
 
             val notifs = Notifs.list
             if (notifs.isNotEmpty()) {
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(C.field).padding(6.dp)) {
+                Column(Modifier.fillMaxWidth().background(C.surface).border(1.dp, C.stroke).padding(6.dp)) {
                     Row(Modifier.fillMaxWidth().padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                         Label("Notifications", 12.sp, C.dim, FontWeight.Medium, Modifier.weight(1f))
                         HoverBox(Modifier.height(26.dp), radius = 8.dp, onClick = { Notifs.clear() }) {
@@ -1556,8 +1627,8 @@ private fun Tile(modifier: Modifier, icon: Icon, text: String, on: Boolean, dot:
     val press by animateFloatAsState(if (hovered) 1f else 0f, tween(120), label = "tilePress")
     Row(
         modifier.graphicsLayer { scaleX = 1f + 0.015f * press; scaleY = 1f + 0.015f * press }
-            .clip(RoundedCornerShape(14.dp)).background(bg).hoverable(src).mouseClick(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 13.dp),
+            .background(bg).border(1.dp, if (on) C.accent else C.stroke).hoverable(src).mouseClick(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Glyph(icon, fg, 18.dp)
@@ -1595,7 +1666,7 @@ private fun MediaButton(modifier: Modifier, icon: Icon, onClick: () -> Unit) {
     val hovered by src.collectIsHoveredAsState()
     val bg by animateColorAsState(if (hovered) C.active else C.field, tween(140), label = "media")
     Box(
-        modifier.clip(RoundedCornerShape(14.dp)).background(bg).hoverable(src).mouseClick(onClick = onClick).padding(vertical = 12.dp),
+        modifier.background(bg).border(1.dp, C.stroke).hoverable(src).mouseClick(onClick = onClick).padding(vertical = 10.dp),
         contentAlignment = Alignment.Center,
     ) { Glyph(icon, C.text, 16.dp) }
 }
@@ -1617,8 +1688,8 @@ fun ClipboardPanelContent(desk: Desk) {
     LaunchedEffect(desk.clipIndex, entries.size) {
         if (entries.isNotEmpty()) list.animateScrollToItem(desk.clipIndex.coerceIn(0, entries.lastIndex))
     }
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(14.dp)) {
+    val shape = RoundedCornerShape(0.dp)
+    Column(Modifier.fillMaxSize().clip(shape).background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent, shape).padding(14.dp)) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Label("Clipboard history", 15.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
             if (entries.isNotEmpty()) {
@@ -1641,7 +1712,7 @@ fun ClipboardPanelContent(desk: Desk) {
                 itemsIndexed(entries) { i, text ->
                     Row(
                         Modifier.fillMaxWidth().padding(2.dp)
-                            .background(if (i == desk.clipIndex) C.active else Color.Transparent, RoundedCornerShape(10.dp)),
+                            .background(if (i == desk.clipIndex) C.active else Color.Transparent),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Row(
@@ -1677,13 +1748,12 @@ fun ClipboardPanelContent(desk: Desk) {
 /** The theme chooser as a desktop overlay, opened by Super+Ctrl+T or the menu. */
 @Composable
 fun ThemePickerContent(desk: Desk) {
-    val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp)) {
+    Column(Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent).padding(16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("Theme", 16.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
-            Label("${Themes.all.size} Omarchy themes + Dynamic", 12.sp, C.dim)
+            Label("Theme", 15.sp, C.accent, FontWeight.SemiBold, Modifier.weight(1f), mono = true)
+            Label("${Themes.all.size} Omarchy themes + Dynamic", 11.sp, C.dim, mono = true)
         }
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
             ThemePicker(C.theme.id) { id ->
                 desk.applyTheme(id)
@@ -1699,45 +1769,47 @@ fun ThemePickerContent(desk: Desk) {
 @Composable
 fun HelpContent(onClose: () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
-    val rows = Keymap.effective().filter {
-        query.isBlank() || it.title.contains(query.trim(), ignoreCase = true) ||
-            Keymap.label(it).contains(query.trim(), ignoreCase = true)
+    val q = query.trim()
+    val groups = Keymap.grouped().filter { g ->
+        q.isEmpty() || g.title.contains(q, ignoreCase = true) ||
+            Keymap.groupLabels(g).any { it.contains(q, ignoreCase = true) }
     }
-    val shape = RoundedCornerShape(16.dp)
     Column(
-        Modifier.fillMaxSize().clip(shape).background(C.surface).border(1.dp, C.stroke, shape).padding(18.dp)
+        Modifier.fillMaxSize().background(C.bg.copy(alpha = 0.96f)).border(2.dp, C.accent).padding(16.dp)
             .onPreviewKeyEvent {
                 if (it.type == KeyEventType.KeyDown && it.key == Key.Escape) { onClose(); true } else false
             },
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label("Keyboard shortcuts", 16.sp, C.text, FontWeight.SemiBold, Modifier.weight(1f))
-            Label("Super = the Windows/Meta key · Esc closes", 12.sp, C.dim)
+            Label("Keyboard shortcuts", 15.sp, C.accent, FontWeight.SemiBold, Modifier.weight(1f), mono = true)
+            Label("Esc closes", 11.sp, C.dim, mono = true)
         }
         Spacer(Modifier.height(10.dp))
         Row(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).background(C.field).padding(horizontal = 10.dp, vertical = 7.dp),
+            Modifier.fillMaxWidth().background(C.surface).border(1.dp, C.stroke).padding(horizontal = 10.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Glyph(Icon.Search, C.dim, 13.dp)
+            Label(">", 13.sp, C.accent, FontWeight.Bold, mono = true)
             Spacer(Modifier.width(8.dp))
             Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Label("Search shortcuts", 12.sp, C.dim)
+                if (query.isEmpty()) Label("Search shortcuts…", 12.sp, C.dim, mono = true)
                 BasicTextField(
                     query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-                    textStyle = TextStyle(color = C.text, fontSize = 12.sp), cursorBrush = SolidColor(C.accent),
+                    textStyle = TextStyle(color = C.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace), cursorBrush = SolidColor(C.accent),
                 )
             }
         }
         Spacer(Modifier.height(10.dp))
         Column(
             Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
-            rows.forEach { b ->
+            groups.forEach { g ->
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.width(220.dp)) { Label(Keymap.label(b), 12.sp, C.text, FontWeight.Medium) }
-                    Label(b.title, 13.sp, C.dim)
+                    Box(Modifier.width(260.dp).padding(end = 10.dp)) {
+                        Label(Keymap.groupLabels(g).joinToString(" / "), 12.sp, C.accent, FontWeight.Medium, maxLines = 2, mono = true)
+                    }
+                    Label(g.title, 12.sp, C.text, mono = true)
                 }
             }
         }
@@ -1750,25 +1822,25 @@ fun HelpContent(onClose: () -> Unit = {}) {
 @Composable
 fun ThemePicker(current: String, onPick: (String) -> Unit) {
     val ctx = LocalContext.current
-    val themes = remember(C.dark) { Themes.pickerList(ctx) }
+    val sysDark = isSystemInDarkTheme()
+    val themes = remember(sysDark) { Themes.pickerList(ctx) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         themes.chunked(3).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 row.forEach { th ->
                     val sel = th.id == current
-                    val shape = RoundedCornerShape(10.dp)
                     Column(
-                        Modifier.weight(1f).clip(shape).background(Color(th.bg))
-                            .border(if (sel) 2.dp else 1.dp, if (sel) C.accent else C.stroke, shape)
+                        Modifier.weight(1f).background(Color(th.bg))
+                            .border(if (sel) 2.dp else 1.dp, if (sel) C.accent else C.stroke)
                             .mouseClick { onPick(th.id) }.padding(8.dp),
                     ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(th.accent)))
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(th.text)))
-                            Box(Modifier.size(10.dp).clip(CircleShape).background(Color(th.surface)))
+                            Box(Modifier.size(10.dp).background(Color(th.accent)))
+                            Box(Modifier.size(10.dp).background(Color(th.text)))
+                            Box(Modifier.size(10.dp).background(Color(th.surface)))
                         }
                         Spacer(Modifier.height(6.dp))
-                        Label(th.name, 10.sp, Color(th.text), maxLines = 1)
+                        Label(th.name, 10.sp, Color(th.text), maxLines = 1, mono = true)
                     }
                 }
                 repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }

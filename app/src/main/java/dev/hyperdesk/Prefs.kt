@@ -14,6 +14,11 @@ object Prefs {
     /** No dock: running apps stay in the top bar. */
     const val DOCK_OFF = 2
 
+    /** Launcher icon mode: 0 = Auto (follows OS light/dark), 1 = Light, 2 = Dark. */
+    const val ICON_AUTO = 0
+    const val ICON_LIGHT = 1
+    const val ICON_DARK = 2
+
     private lateinit var sp: SharedPreferences
     lateinit var files: java.io.File
         private set
@@ -75,6 +80,81 @@ object Prefs {
     var autoTouchpad: Boolean
         get() = sp.getBoolean("autoTouchpad", true)
         set(v) = sp.edit().putBoolean("autoTouchpad", v).apply()
+
+    /** On-screen touchpad pointer speed in percent (20..300, 100 is default). */
+    var touchpadSensitivity: Int
+        get() = sp.getInt("touchpadSensitivity", 100).coerceIn(TouchpadMath.MIN_SENSITIVITY, TouchpadMath.MAX_SENSITIVITY)
+        set(v) = sp.edit().putInt("touchpadSensitivity", v.coerceIn(TouchpadMath.MIN_SENSITIVITY, TouchpadMath.MAX_SENSITIVITY)).apply()
+
+    /** Two-finger scroll speed in percent (25..250, 100 is default). */
+    var touchpadScrollSpeed: Int
+        get() = sp.getInt("touchpadScrollSpeed", 100).coerceIn(TouchpadMath.MIN_SCROLL_SPEED, TouchpadMath.MAX_SCROLL_SPEED)
+        set(v) = sp.edit().putInt("touchpadScrollSpeed", v.coerceIn(TouchpadMath.MIN_SCROLL_SPEED, TouchpadMath.MAX_SCROLL_SPEED)).apply()
+
+    /** MacBook-style speed curve: slow moves are extra precise, fast flicks cross the monitor. */
+    var touchpadAccel: Boolean
+        get() = sp.getBoolean("touchpadAccel", true)
+        set(v) = sp.edit().putBoolean("touchpadAccel", v).apply()
+
+    /** Content follows your fingers (macOS / phone style). */
+    var touchpadNaturalScroll: Boolean
+        get() = sp.getBoolean("touchpadNaturalScroll", true)
+        set(v) = sp.edit().putBoolean("touchpadNaturalScroll", v).apply()
+
+    /** Glide briefly after lifting two fingers from a fast scroll. */
+    var touchpadInertia: Boolean
+        get() = sp.getBoolean("touchpadInertia", true)
+        set(v) = sp.edit().putBoolean("touchpadInertia", v).apply()
+
+    /** Tap the touchpad surface to click instead of pressing the bottom buttons. */
+    var touchpadTapClick: Boolean
+        get() = sp.getBoolean("touchpadTapClick", true)
+        set(v) = sp.edit().putBoolean("touchpadTapClick", v).apply()
+
+    /** Drag windows and selections with three fingers without holding a button. */
+    var touchpadThreeFingerDrag: Boolean
+        get() = sp.getBoolean("touchpadThreeFingerDrag", false)
+        set(v) = sp.edit().putBoolean("touchpadThreeFingerDrag", v).apply()
+
+    /** Taptic-style micro vibrations on clicks, snaps, and gesture detents. */
+    var touchpadHaptics: Boolean
+        get() = sp.getBoolean("touchpadHaptics", true)
+        set(v) = sp.edit().putBoolean("touchpadHaptics", v).apply()
+
+    /** Default OLED power mode when opening the touchpad: 0 = Normal, 1 = Dim, 2 = Blackout. */
+    var touchpadDefaultOled: Int
+        get() = sp.getInt("touchpadDefaultOled", 1).coerceIn(0, 2)
+        set(v) = sp.edit().putInt("touchpadDefaultOled", v.coerceIn(0, 2)).apply()
+
+    /** Screen brightness percentage (1..50) used when the touchpad is in Dim mode. */
+    var touchpadDimBrightness: Int
+        get() = sp.getInt("touchpadDimBrightness", 3).coerceIn(1, 50)
+        set(v) = sp.edit().putInt("touchpadDimBrightness", v.coerceIn(1, 50)).apply()
+
+    /** Auto-enter OLED Blackout after N seconds of no touch (0 = off, up to 300). */
+    var touchpadIdleBlackout: Int
+        get() = sp.getInt("touchpadIdleBlackout", 0).coerceIn(0, 300)
+        set(v) = sp.edit().putInt("touchpadIdleBlackout", v.coerceIn(0, 300)).apply()
+
+    /** Draw subtle accent halos only while fingers are touching the pad. */
+    var touchpadTouchGlow: Boolean
+        get() = sp.getBoolean("touchpadTouchGlow", true)
+        set(v) = sp.edit().putBoolean("touchpadTouchGlow", v).apply()
+
+    /** Prevent the phone display from sleeping while the touchpad screen is open. */
+    var touchpadKeepAwake: Boolean
+        get() = sp.getBoolean("touchpadKeepAwake", true)
+        set(v) = sp.edit().putBoolean("touchpadKeepAwake", v).apply()
+
+    /** Allow two-finger pinch/spread to send Ctrl+- / Ctrl+= zoom shortcuts. */
+    var touchpadPinchZoom: Boolean
+        get() = sp.getBoolean("touchpadPinchZoom", true)
+        set(v) = sp.edit().putBoolean("touchpadPinchZoom", v).apply()
+
+    /** Allow inward bezel swipes from the left/right edges (Back / Quick Settings). */
+    var touchpadEdgeSwipes: Boolean
+        get() = sp.getBoolean("touchpadEdgeSwipes", true)
+        set(v) = sp.edit().putBoolean("touchpadEdgeSwipes", v).apply()
 
     /** Bring up the phone's keyboard when a text field is picked on the monitor and no keyboard is attached. */
     var autoKeyboard: Boolean
@@ -183,6 +263,8 @@ object Prefs {
                     o.optInt("workspace", 0),
                     o.optBoolean("remember", false),
                     o.optBoolean("maximize", false),
+                    o.optInt("dpi", if (o.optBoolean("phoneDpi", false)) -1 else 0),
+                    o.optInt("maxWidth", 0),
                 )
             }
         } catch (_: Exception) {
@@ -198,6 +280,8 @@ object Prefs {
             if (r.workspace > 0) put("workspace", r.workspace)
             if (r.remember) put("remember", true)
             if (r.maximize) put("maximize", true)
+            if (r.dpi != 0) put("dpi", r.dpi)
+            if (r.maxWidth != 0) put("maxWidth", r.maxWidth)
         })
         return arr.toString()
     }
@@ -233,6 +317,11 @@ object Prefs {
     var wallpaper: Int
         get() = sp.getInt("wallpaper", 0)
         set(v) = sp.edit().putInt("wallpaper", v).apply()
+
+    /** Launcher icon variant: [ICON_AUTO], [ICON_LIGHT], or [ICON_DARK]. */
+    var iconMode: Int
+        get() = sp.getInt("iconMode", ICON_AUTO).coerceIn(ICON_AUTO, ICON_DARK)
+        set(v) = sp.edit().putInt("iconMode", v.coerceIn(ICON_AUTO, ICON_DARK)).apply()
 
     fun bounds(pkg: String): Rect? = sp.getString("b3:$pkg", null)?.let(Rect::unflattenFromString)
 

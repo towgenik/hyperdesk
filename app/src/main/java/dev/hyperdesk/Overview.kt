@@ -115,7 +115,7 @@ private fun WorkspaceStrip(desk: Desk, pills: MutableMap<Int, Rect>) {
             val drop = desk.overviewDrag != null && desk.overviewDropWs == i
             val src = remember { MutableInteractionSource() }
             val hovered by src.collectIsHoveredAsState()
-            val shape = RoundedCornerShape(12.dp)
+            val shape = RoundedCornerShape(0.dp)
             Column(
                 Modifier.size(58.dp).clip(shape)
                     .onGloballyPositioned { pills[i] = it.boundsInWindow() }
@@ -171,7 +171,7 @@ private fun OverviewCard(desk: Desk, item: OverviewItem, index: Int, pills: Map<
     var origin by remember { mutableStateOf(Offset.Zero) }
     val src = remember { MutableInteractionSource() }
     val hovered by src.collectIsHoveredAsState()
-    val shape = RoundedCornerShape(16.dp)
+    val shape = RoundedCornerShape(0.dp)
     Column(
         modifier.fillMaxHeight().clip(shape)
             .onGloballyPositioned { origin = it.positionInWindow() }
@@ -209,7 +209,7 @@ private fun OverviewCard(desk: Desk, item: OverviewItem, index: Int, pills: Map<
             .padding(10.dp),
     ) {
         Box(
-            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(10.dp)).background(C.preview),
+            Modifier.fillMaxWidth().weight(1f).clip(RoundedCornerShape(0.dp)).background(C.preview),
             contentAlignment = Alignment.Center,
         ) {
             val shot = item.shot
@@ -235,7 +235,7 @@ private fun OverviewCard(desk: Desk, item: OverviewItem, index: Int, pills: Map<
 private fun EmptyOverview(desk: Desk, modifier: Modifier) {
     Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Box(Modifier.size(64.dp, 46.dp).border(2.dp, C.dim, RoundedCornerShape(8.dp)))
+            Box(Modifier.size(64.dp, 46.dp).border(2.dp, C.dim, RoundedCornerShape(0.dp)))
             Spacer(Modifier.height(16.dp))
             Label("No windows on workspace ${desk.workspace}", 15.sp, C.text, FontWeight.Medium)
             Spacer(Modifier.height(4.dp))

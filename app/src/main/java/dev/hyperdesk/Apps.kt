@@ -12,8 +12,8 @@ import androidx.compose.runtime.setValue
 import kotlin.concurrent.thread
 
 class AppEntry(val pkg: String, val label: String, drawable: Drawable) {
-    val icon: ImageBitmap = Bitmap.createBitmap(144, 144, Bitmap.Config.ARGB_8888).also {
-        drawable.setBounds(0, 0, 144, 144)
+    val icon: ImageBitmap = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888).also {
+        drawable.setBounds(0, 0, 96, 96)
         drawable.draw(Canvas(it))
     }.asImageBitmap()
 }

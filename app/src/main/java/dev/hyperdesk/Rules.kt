@@ -13,8 +13,12 @@ data class AppRule(
     val workspace: Int = 0,
     val remember: Boolean = false,
     val maximize: Boolean = false,
+    /** Per-app density DPI override: 0 = monitor default, -1 = match phone (Display 0) DPI, >0 = explicit DPI. */
+    val dpi: Int = 0,
+    /** Maximum width in dp: 0 = default/inherit, -1 = explicitly off/unlimited (overrides shipped), > 0 = max width in dp. */
+    val maxWidth: Int = 0,
 ) {
-    val isEmpty get() = float == FloatMode.Default && workspace == 0 && !remember && !maximize
+    val isEmpty get() = float == FloatMode.Default && workspace == 0 && !remember && !maximize && dpi == 0 && maxWidth == 0
 }
 
 /**
@@ -22,14 +26,14 @@ data class AppRule(
  * User rules beat the shipped defaults; within each list the first rule with an opinion wins.
  */
 object Rules {
-    /** The shipped rules: the settings app, installers and permission prompts are dialogs in spirit. */
+    /** The shipped rules: dialogs float, and wide-layout-broken apps keep a phone-sized max width. */
     val shipped = listOf(
         AppRule("com.android.settings", float = FloatMode.Always),
         AppRule("com.android.packageinstaller", float = FloatMode.Always),
         AppRule("com.google.android.packageinstaller", float = FloatMode.Always),
         AppRule("com.miui.packageinstaller", float = FloatMode.Always),
         AppRule("com.android.permissioncontroller", float = FloatMode.Always),
-        AppRule("com.google.android.permissioncontroller", float = FloatMode.Always),
+        AppRule("com.discord", maxWidth = 540),
     )
 
     /**
@@ -43,13 +47,17 @@ object Rules {
         var workspace = 0
         var remember = false
         var maximize = false
+        var dpi = 0
+        var maxWidth = 0
         for (r in matching) {
             if (float == FloatMode.Default) float = r.float
             if (workspace == 0) workspace = r.workspace
             remember = remember || r.remember
             maximize = maximize || r.maximize
+            if (dpi == 0) dpi = r.dpi
+            if (maxWidth == 0) maxWidth = r.maxWidth
         }
-        return AppRule(pkg, float, workspace, remember, maximize)
+        return AppRule(pkg, float, workspace, remember, maximize, dpi, maxWidth)
     }
 
     /** The user's rule for [pkg], or an empty one to start editing from. */
@@ -60,6 +68,9 @@ object Rules {
         user.filter { it.pkg != rule.pkg } + listOfNotNull(rule.takeUnless { it.isEmpty })
 
     fun remove(user: List<AppRule>, pkg: String): List<AppRule> = user.filter { it.pkg != pkg }
+
+    fun hasShippedMaxWidth(pkg: String, defaults: List<AppRule> = shipped): Boolean =
+        defaults.any { it.pkg == pkg && it.maxWidth > 0 }
 
     /** One line for the settings list. */
     fun summary(r: AppRule): String {
@@ -72,6 +83,10 @@ object Rules {
         if (r.workspace > 0) parts += "opens on workspace ${r.workspace}"
         if (r.remember) parts += "remembers its size"
         if (r.maximize) parts += "maximizes"
+        if (r.dpi < 0) parts += "phone DPI"
+        else if (r.dpi > 0) parts += "${r.dpi} DPI"
+        if (r.maxWidth < 0) parts += "no max width"
+        else if (r.maxWidth > 0) parts += "max ${r.maxWidth}dp wide"
         return if (parts.isEmpty()) "no actions" else parts.joinToString(" · ")
     }
 }

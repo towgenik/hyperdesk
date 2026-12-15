@@ -44,8 +44,15 @@ object ShellServer {
         appUid = allowedUid
         thread(isDaemon = true) {
             while (true) {
+                synchronized(linkLock) {
+                    while (appLinked) {
+                        try { linkLock.wait() } catch (_: InterruptedException) {}
+                    }
+                }
                 try { if (!appLinked) sendBinder() } catch (t: Throwable) { System.err.println("sendBinder: $t") }
-                Thread.sleep(3000)
+                synchronized(linkLock) {
+                    if (!appLinked) try { linkLock.wait(3000) } catch (_: InterruptedException) {}
+                }
             }
         }
         while (true) {
@@ -69,6 +76,7 @@ object ShellServer {
     const val TRANSACT_DISPLAY = 5
     private var appUid = -1
     @Volatile private var appLinked = false
+    private val linkLock = Object()
 
     private val service = object : android.os.Binder() {
         override fun onTransact(code: Int, data: android.os.Parcel, reply: android.os.Parcel?, flags: Int): Boolean {
@@ -116,7 +124,10 @@ object ShellServer {
                 TRANSACT_REGISTER -> {
                     val client = data.readStrongBinder()
                     appLinked = true
-                    client?.linkToDeath({ appLinked = false }, 0)
+                    client?.linkToDeath({
+                        appLinked = false
+                        synchronized(linkLock) { linkLock.notifyAll() }
+                    }, 0)
                     return true
                 }
             }
@@ -181,9 +192,10 @@ object ShellServer {
         "close" -> atmCall("removeTask", a[1].toInt()).toString()
         "focus" -> { focus(a[1].toInt()); "" }
         "reorder" -> { focus(a[1].toInt(), a11yStyle = false); "" }
-        "move" -> { atmCall("moveRootTaskToDisplay", a[1].toInt(), a[2].toInt()); "" }
+        "move" -> { move(a[1].toInt(), a[2].toInt()); "" }
         "place" -> { place(a[1].toInt(), Rect(a[2].toInt(), a[3].toInt(), a[4].toInt(), a[5].toInt()), a[6].toFloat()); "" }
-        "wmode" -> { wmode(a[1].toInt(), a[2].toInt(), Rect(a[3].toInt(), a[4].toInt(), a[5].toInt(), a[6].toInt())); "" }
+        "wmode" -> { wmode(a[1].toInt(), a[2].toInt(), Rect(a[3].toInt(), a[4].toInt(), a[5].toInt(), a[6].toInt()), a.getOrNull(7)?.toIntOrNull() ?: 0); "" }
+        "taskdpi" -> { taskDpi(a[1].toInt(), a[2].toInt()); "" }
         "hide" -> { hide(a[1].toInt(), a[2] == "1"); "" }
         "mouse" -> mouse(a[1].toInt())
         "panel" -> { panel(a[1].toInt()); "" }
@@ -286,14 +298,68 @@ object ShellServer {
         atmCall("resizeTask", taskId, bounds, 0)
     }
 
+    /**
+     * Move [taskId] to [displayId]. Clears HyperDesk's desktop always-on-top flag before moving, resets
+     * windowing mode/bounds to fullscreen when returning to Display 0 (phone), falls back to `am display
+     * move-stack` / `startActivityFromRecents` if `moveRootTaskToDisplay` fails, and focuses the moved task.
+     */
+    private fun move(taskId: Int, displayId: Int) {
+        try {
+            val token = taskToken(taskId)
+            val wctClass = Class.forName("android.window.WindowContainerTransaction")
+            val tokenClass = Class.forName("android.window.WindowContainerToken")
+            val wct = wctClass.getConstructor().newInstance()
+            try {
+                wctClass.getMethod("setAlwaysOnTop", tokenClass, Boolean::class.javaPrimitiveType).invoke(wct, token, false)
+            } catch (_: Throwable) {
+            }
+            if (displayId == android.view.Display.DEFAULT_DISPLAY) {
+                wctClass.getMethod("setWindowingMode", tokenClass, Int::class.javaPrimitiveType).invoke(wct, token, 1)
+                wctClass.getMethod("setBounds", tokenClass, Rect::class.java).invoke(wct, token, Rect())
+                try {
+                    wctClass.getMethod("setDensityDpi", tokenClass, Int::class.javaPrimitiveType).invoke(wct, token, 0)
+                } catch (_: Throwable) {
+                }
+            }
+            val org = Class.forName("android.window.WindowOrganizer")
+            org.getMethod("applyTransaction", wctClass).invoke(org.getConstructor().newInstance(), wct)
+        } catch (_: Throwable) {
+        }
+        var moved = try {
+            atmCall("moveRootTaskToDisplay", taskId, displayId)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        if (!moved) {
+            val out = sh("am display move-stack $taskId $displayId 2>&1")
+            moved = !out.contains("Error", ignoreCase = true) && !out.contains("Exception", ignoreCase = true)
+        }
+        if (!moved) {
+            val opts = android.os.Bundle().apply {
+                putInt("android.activity.launchDisplayId", displayId)
+                if (displayId != android.view.Display.DEFAULT_DISPLAY) putInt("android.activity.windowingMode", 6)
+            }
+            atmCall("startActivityFromRecents", taskId, opts)
+        }
+        try { focus(taskId) } catch (_: Throwable) {}
+    }
+
     /** Put a task in the given windowing mode with the given bounds, in one transaction. */
-    private fun wmode(taskId: Int, mode: Int, bounds: Rect) {
+    private fun wmode(taskId: Int, mode: Int, bounds: Rect, dpi: Int = 0) {
         val token = taskToken(taskId)
         val wctClass = Class.forName("android.window.WindowContainerTransaction")
         val tokenClass = Class.forName("android.window.WindowContainerToken")
         val wct = wctClass.getConstructor().newInstance()
         wctClass.getMethod("setWindowingMode", tokenClass, Int::class.javaPrimitiveType).invoke(wct, token, mode)
         wctClass.getMethod("setBounds", tokenClass, Rect::class.java).invoke(wct, token, bounds)
+        if (dpi != 0) {
+            val targetDpi = if (dpi < 0) defaultDisplayDensity() else dpi
+            try {
+                wctClass.getMethod("setDensityDpi", tokenClass, Int::class.javaPrimitiveType).invoke(wct, token, targetDpi)
+            } catch (_: Throwable) {
+            }
+        }
         // Keep our windows above the display's home screen, so clicking the desktop does not bury them.
         try {
             wctClass.getMethod("setAlwaysOnTop", tokenClass, Boolean::class.javaPrimitiveType).invoke(wct, token, true)
@@ -303,9 +369,39 @@ object ShellServer {
         org.getMethod("applyTransaction", wctClass).invoke(org.getConstructor().newInstance(), wct)
     }
 
+    /** Override one task's density DPI (-1 = match phone Display 0, 0 = inherit monitor DPI). */
+    private fun taskDpi(taskId: Int, dpi: Int) {
+        val targetDpi = if (dpi < 0) defaultDisplayDensity() else dpi
+        val token = taskToken(taskId)
+        val wctClass = Class.forName("android.window.WindowContainerTransaction")
+        val tokenClass = Class.forName("android.window.WindowContainerToken")
+        val wct = wctClass.getConstructor().newInstance()
+        wctClass.getMethod("setDensityDpi", tokenClass, Int::class.javaPrimitiveType).invoke(wct, token, targetDpi)
+        val org = Class.forName("android.window.WindowOrganizer")
+        org.getMethod("applyTransaction", wctClass).invoke(org.getConstructor().newInstance(), wct)
+    }
+
+    private fun defaultDisplayDensity(): Int = try {
+        val g = Class.forName("android.hardware.display.DisplayManagerGlobal").getMethod("getInstance").invoke(null)
+        val info = g.javaClass.getMethod("getDisplayInfo", Int::class.javaPrimitiveType).invoke(g, android.view.Display.DEFAULT_DISPLAY)
+        (field(info, "logicalDensityDpi") as? Int)?.takeIf { it > 0 } ?: 480
+    } catch (_: Throwable) {
+        480
+    }
+
+    /** Resolve the SurfaceFlinger display ID for screencap/screenrecord, supporting both physical and virtual displays. */
+    private fun sfDisplayId(displayId: Int): String {
+        val unique = displayUniqueId(displayId) ?: throw IllegalStateException("no display")
+        if (unique.startsWith("local:")) return unique.substringAfter("local:")
+        val dump = sh("dumpsys SurfaceFlinger --display-id")
+        val rx = Regex("""Display\s+(\d+)\s+\(Virtual display\)""")
+        val virtuals = rx.findAll(dump).map { it.groupValues[1] }.toList()
+        return virtuals.lastOrNull() ?: throw IllegalStateException("no surfaceflinger id for display $displayId")
+    }
+
     /** Saves a PNG of one display to the phone's Pictures/Screenshots folder and returns its path. */
     private fun shot(displayId: Int): String {
-        val physical = (displayUniqueId(displayId) ?: throw IllegalStateException("no display")).substringAfter("local:")
+        val physical = sfDisplayId(displayId)
         val name = "HyperDesk_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".png"
         val path = "/sdcard/Pictures/Screenshots/$name"
         sh("mkdir -p /sdcard/Pictures/Screenshots; screencap -d $physical -p $path; am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://$path >/dev/null 2>&1")
@@ -319,7 +415,7 @@ object ShellServer {
      */
     private fun capture(displayId: Int, path: String): String {
         if (path.contains('\'') || path.contains('\n')) throw IllegalArgumentException("bad path")
-        val physical = (displayUniqueId(displayId) ?: throw IllegalStateException("no display")).substringAfter("local:")
+        val physical = sfDisplayId(displayId)
         val out = sh("screencap -d $physical -p '$path' && test -s '$path' || echo failed")
         if (out.contains("failed")) throw IllegalStateException("screencap failed")
         return path
@@ -368,9 +464,7 @@ object ShellServer {
             pid = -1
             lastSaved = null
             val limit = (seconds ?: DEFAULT_LIMIT).coerceIn(5, DEFAULT_LIMIT)
-            val unique = displayUniqueId(displayId) ?: throw IllegalStateException("no display")
-            if (!unique.startsWith("local:")) throw IllegalStateException("not a physical display")
-            val physical = unique.substringAfter("local:")
+            val physical = sfDisplayId(displayId)
             sh("mkdir -p $DIR")
             val file = "$DIR/HyperDesk_" + java.text.SimpleDateFormat("yyyyMMdd_HHmmss", java.util.Locale.US).format(java.util.Date()) + ".mp4"
             // Without --display-id screenrecord falls back to the phone's screen: record anyway, and say which.
@@ -456,19 +550,31 @@ object ShellServer {
         org.getMethod("applyTransaction", wctClass).invoke(org.getConstructor().newInstance(), wct)
     }
 
+    private val noFieldMarker: java.lang.reflect.Field = ShellServer::class.java.getDeclaredField("SOCKET")
+    private val fieldCache = java.util.concurrent.ConcurrentHashMap<String, java.lang.reflect.Field>()
+
     private fun field(o: Any?, name: String): Any? {
         if (o == null) return null
-        var c: Class<*>? = o.javaClass
-        while (c != null) {
-            try {
-                val f = c.getDeclaredField(name)
-                f.isAccessible = true
-                return f.get(o)
-            } catch (_: NoSuchFieldException) {
-                c = c.superclass
+        val cls = o.javaClass
+        val key = "${cls.name}#$name"
+        var cached = fieldCache[key]
+        if (cached == null) {
+            var c: Class<*>? = cls
+            var found: java.lang.reflect.Field? = null
+            while (c != null) {
+                try {
+                    val f = c.getDeclaredField(name)
+                    f.isAccessible = true
+                    found = f
+                    break
+                } catch (_: NoSuchFieldException) {
+                    c = c.superclass
+                }
             }
+            cached = found ?: noFieldMarker
+            fieldCache.putIfAbsent(key, cached)
         }
-        return null
+        return if (cached === noFieldMarker) null else cached.get(o)
     }
 
     private val freeformInfo by lazy {
@@ -588,9 +694,12 @@ object ShellServer {
                 if (!dev.isExternal) continue
                 val pointer = dev.supportsSource(InputDevice.SOURCE_MOUSE) || dev.supportsSource(InputDevice.SOURCE_TOUCHPAD)
                 if (!pointer) continue
-                add.invoke(im, dev.descriptor, unique)
-                associated.add(dev.descriptor)
-                n++
+                try {
+                    add.invoke(im, dev.descriptor, unique)
+                    associated.add(dev.descriptor)
+                    n++
+                } catch (_: Throwable) {
+                }
             }
             return n.toString()
         }
@@ -759,21 +868,59 @@ object ShellServer {
 
     private fun inject(ev: android.view.KeyEvent, displayId: Int) {
         try { ev.javaClass.getMethod("setDisplayId", Int::class.javaPrimitiveType).invoke(ev, displayId) } catch (_: Throwable) {}
-        injector.invoke(im, ev, 0)
+        // WAIT_FOR_FINISH (2): prevents modifier+key sequences and rapid text from coalescing/reordering.
+        injector.invoke(im, ev, 2)
     }
 
     private fun key(displayId: Int, code: Int, meta: Int) {
-        val now = android.os.SystemClock.uptimeMillis()
-        for (action in intArrayOf(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.ACTION_UP)) {
-            inject(android.view.KeyEvent(now, now, action, code, 0, meta, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), displayId)
+        val KE = android.view.KeyEvent::class.java
+        val mods = ArrayList<Pair<Int, Int>>()
+        if ((meta and android.view.KeyEvent.META_CTRL_ON) != 0 && code != android.view.KeyEvent.KEYCODE_CTRL_LEFT) {
+            mods += android.view.KeyEvent.KEYCODE_CTRL_LEFT to (android.view.KeyEvent.META_CTRL_ON or android.view.KeyEvent.META_CTRL_LEFT_ON)
         }
+        if ((meta and android.view.KeyEvent.META_ALT_ON) != 0 && code != android.view.KeyEvent.KEYCODE_ALT_LEFT) {
+            mods += android.view.KeyEvent.KEYCODE_ALT_LEFT to (android.view.KeyEvent.META_ALT_ON or android.view.KeyEvent.META_ALT_LEFT_ON)
+        }
+        if ((meta and android.view.KeyEvent.META_SHIFT_ON) != 0 && code != android.view.KeyEvent.KEYCODE_SHIFT_LEFT) {
+            mods += android.view.KeyEvent.KEYCODE_SHIFT_LEFT to (android.view.KeyEvent.META_SHIFT_ON or android.view.KeyEvent.META_SHIFT_LEFT_ON)
+        }
+        if ((meta and android.view.KeyEvent.META_META_ON) != 0 && code != android.view.KeyEvent.KEYCODE_META_LEFT) {
+            mods += android.view.KeyEvent.KEYCODE_META_LEFT to (android.view.KeyEvent.META_META_ON or android.view.KeyEvent.META_META_LEFT_ON)
+        }
+
+        var t = android.os.SystemClock.uptimeMillis()
+        val downTimes = LongArray(mods.size)
+        var curMeta = 0
+        for (i in mods.indices) {
+            val (modCode, modBits) = mods[i]
+            curMeta = curMeta or modBits
+            downTimes[i] = t
+            inject(android.view.KeyEvent(t, t, android.view.KeyEvent.ACTION_DOWN, modCode, 0, curMeta, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), displayId)
+            t += 2L
+        }
+        val effectiveMeta = curMeta or meta
+        val mainDown = t
+        inject(android.view.KeyEvent(mainDown, mainDown, android.view.KeyEvent.ACTION_DOWN, code, 0, effectiveMeta, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), displayId)
+        t = mainDown + 4L
+        inject(android.view.KeyEvent(mainDown, t, android.view.KeyEvent.ACTION_UP, code, 0, effectiveMeta, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), displayId)
+        for (i in mods.indices.reversed()) {
+            t += 2L
+            val (modCode, modBits) = mods[i]
+            curMeta = curMeta and modBits.inv()
+            inject(android.view.KeyEvent(downTimes[i], t, android.view.KeyEvent.ACTION_UP, modCode, 0, curMeta, -1, 0, 0, InputDevice.SOURCE_KEYBOARD), displayId)
+        }
+        @Suppress("UNUSED_VARIABLE") val _ignore = KE
     }
 
     /** Types text as key presses. Returns "partial" if some characters have no key (other scripts); the app then pastes instead. */
     private fun typeText(displayId: Int, text: String): String {
         val map = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD)
         val events = map.getEvents(text.toCharArray()) ?: return "partial"
-        for (e in events) inject(android.view.KeyEvent(e), displayId)
+        var t = android.os.SystemClock.uptimeMillis()
+        for (e in events) {
+            t += 2L
+            inject(android.view.KeyEvent(t, t, e.action, e.keyCode, e.repeatCount, e.metaState, e.deviceId, e.scanCode, e.flags, e.source), displayId)
+        }
         return "ok"
     }
 

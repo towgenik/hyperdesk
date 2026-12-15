@@ -20,7 +20,7 @@ data class KeyBinding(
     /** Resize deltas, in pixels, for [Keymap.RESIZE]. */
     val dx: Int = 0,
     val dy: Int = 0,
-    /** Taskbar slot for [Keymap.APP_SLOT]. */
+    /** Action argument (workspace number, tab slot). */
     val arg: Int = 0,
     /** Repeat while the key is held (resizing, scrolling). */
     val repeat: Boolean = false,
@@ -65,6 +65,8 @@ object Keymap {
     const val HELP = "help"
     const val VOICE = "voice"
     const val CLOSE = "close"
+    const val BACK = "back"
+    const val HOME = "home"
     const val MINIMIZE = "minimize"
     const val MAXIMIZE = "maximize"
     const val FULLSCREEN = "fullscreen"
@@ -151,10 +153,10 @@ object Keymap {
     var capturing = false
 
     val bindings: List<KeyBinding> = buildList {
-        // ---- menus and help ----
-        add(KeyBinding(KeyEvent.KEYCODE_SPACE, MENU, "Menu"))
+        // ---- menus and help (Omarchy: Super+Space = Apps launcher, Super+Alt+Space = Omarchy Menu) ----
+        add(KeyBinding(KeyEvent.KEYCODE_SPACE, APPS, "App launcher"))
+        add(KeyBinding(KeyEvent.KEYCODE_SPACE, MENU, "Omarchy menu", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_D, DESKTOP, "Desktop menu", alt = true))
-        add(KeyBinding(KeyEvent.KEYCODE_SPACE, APPS, "Apps", alt = true))
         add(KeyBinding(KeyEvent.KEYCODE_ESCAPE, SYSTEM_MENU, "System menu"))
         add(KeyBinding(KeyEvent.KEYCODE_L, LOCK, "Lock screen", ctrl = true))
         add(KeyBinding(KeyEvent.KEYCODE_K, HELP, "Keyboard shortcuts"))
@@ -162,6 +164,8 @@ object Keymap {
         // ---- windows and focus ----
         add(KeyBinding(KeyEvent.KEYCODE_Q, CLOSE, "Close window"))
         add(KeyBinding(KeyEvent.KEYCODE_W, CLOSE, "Close window"))
+        add(KeyBinding(KeyEvent.KEYCODE_DEL, BACK, "Back"))
+        add(KeyBinding(KeyEvent.KEYCODE_H, HOME, "Home (show desktop)"))
         add(KeyBinding(KeyEvent.KEYCODE_M, MINIMIZE, "Minimize window"))
         add(KeyBinding(KeyEvent.KEYCODE_F, FULLSCREEN, "Full screen"))
         add(KeyBinding(KeyEvent.KEYCODE_F11, FULLSCREEN, "Full screen", meta = false))
@@ -197,7 +201,7 @@ object Keymap {
         for (i in 1..5) add(KeyBinding(KeyEvent.KEYCODE_0 + i, GROUP_TAB, "Group tab $i", alt = true, arg = i))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_NEXT, "Next workspace"))
         add(KeyBinding(KeyEvent.KEYCODE_TAB, WORKSPACE_PREV, "Previous workspace", shift = true))
-        add(KeyBinding(KeyEvent.KEYCODE_TAB, OVERVIEW, "Overview", alt = true))
+        add(KeyBinding(KeyEvent.KEYCODE_TAB, OVERVIEW, "Overview (recents)", ctrl = true))
         for (i in 1..9) {
             add(KeyBinding(KeyEvent.KEYCODE_0 + i, WORKSPACE, "Workspace $i", arg = i))
             add(KeyBinding(KeyEvent.KEYCODE_0 + i, MOVE_WORKSPACE, "Move to workspace $i", shift = true, arg = i))
@@ -207,8 +211,8 @@ object Keymap {
         // ---- resizing (Omarchy: Super+-/= adjusts, Shift for height, Alt small, Ctrl big) ----
         for ((ctrl, alt, step) in listOf(Triple(false, false, 100), Triple(false, true, 25), Triple(true, false, 300))) {
             val tag = if (ctrl) " (big)" else if (alt) " (fine)" else ""
-            add(KeyBinding(MINUS, RESIZE, "Expand window$tag", ctrl = ctrl, alt = alt, dx = step, repeat = true))
-            add(KeyBinding(EQUALS, RESIZE, "Shrink window$tag", ctrl = ctrl, alt = alt, dx = -step, repeat = true))
+            add(KeyBinding(MINUS, RESIZE, "Shrink window$tag", ctrl = ctrl, alt = alt, dx = -step, repeat = true))
+            add(KeyBinding(EQUALS, RESIZE, "Expand window$tag", ctrl = ctrl, alt = alt, dx = step, repeat = true))
             add(KeyBinding(MINUS, RESIZE, "Shrink window up$tag", shift = true, ctrl = ctrl, alt = alt, dy = -step, repeat = true))
             add(KeyBinding(EQUALS, RESIZE, "Expand window down$tag", shift = true, ctrl = ctrl, alt = alt, dy = step, repeat = true))
         }
@@ -305,6 +309,38 @@ object Keymap {
         (c.key in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 || c.key == KeyEvent.KEYCODE_SYSRQ) &&
             !c.shift && !c.ctrl && !c.alt
 
+    /** One action plus every way to trigger it (primary binding, alias bindings, and built-in fallbacks). */
+    data class ShortcutGroup(
+        val title: String,
+        val bindings: List<KeyBinding>,
+        val extraLabels: List<String> = emptyList(),
+    )
+
+    private data class GroupKey(
+        val action: String,
+        val title: String,
+        val arg: Int,
+        val dx: Int,
+        val dy: Int,
+    )
+
+    fun grouped(list: List<KeyBinding> = effective()): List<ShortcutGroup> {
+        val buckets = LinkedHashMap<GroupKey, MutableList<KeyBinding>>()
+        for (b in list) {
+            buckets.getOrPut(GroupKey(b.action, b.title, b.arg, b.dx, b.dy)) { ArrayList(2) }.add(b)
+        }
+        return buckets.entries.map { (k, items) ->
+            val extras = when (k.action) {
+                CLOSE -> listOf("Alt + F4")
+                OVERVIEW -> listOf("Super + Alt + Tab")
+                else -> emptyList()
+            }
+            ShortcutGroup(k.title, items, extras)
+        }
+    }
+
+    fun groupLabels(g: ShortcutGroup): List<String> = (g.bindings.map(::label) + g.extraLabels).distinct()
+
     /** How a binding or a chord prints: `Super + Shift + Space`. */
     fun label(b: KeyBinding): String = label(b.chord())
 
@@ -318,6 +354,28 @@ object Keymap {
         return if (parts.isEmpty()) "…" else parts.joinToString(" + ")
     }
 
-    private fun keyName(key: Int) = KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_")
-        .replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+    internal fun keyName(key: Int): String = when (key) {
+        KeyEvent.KEYCODE_DEL -> "Backspace"
+        KeyEvent.KEYCODE_FORWARD_DEL -> "Delete"
+        KeyEvent.KEYCODE_ESCAPE -> "Esc"
+        KeyEvent.KEYCODE_TAB -> "Tab"
+        KeyEvent.KEYCODE_SPACE -> "Space"
+        KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> "Enter"
+        KeyEvent.KEYCODE_DPAD_LEFT -> "Left"
+        KeyEvent.KEYCODE_DPAD_RIGHT -> "Right"
+        KeyEvent.KEYCODE_DPAD_UP -> "Up"
+        KeyEvent.KEYCODE_DPAD_DOWN -> "Down"
+        KeyEvent.KEYCODE_SYSRQ -> "Print"
+        KeyEvent.KEYCODE_GRAVE -> "`"
+        KeyEvent.KEYCODE_MINUS -> "-"
+        KeyEvent.KEYCODE_EQUALS -> "="
+        KeyEvent.KEYCODE_COMMA -> ","
+        KeyEvent.KEYCODE_PERIOD -> "."
+        KeyEvent.KEYCODE_SLASH -> "/"
+        in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> ('A' + (key - KeyEvent.KEYCODE_A)).toString()
+        in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> ('0' + (key - KeyEvent.KEYCODE_0)).toString()
+        in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> "F${key - KeyEvent.KEYCODE_F1 + 1}"
+        else -> KeyEvent.keyCodeToString(key).removePrefix("KEYCODE_")
+            .replace('_', ' ').lowercase().replaceFirstChar { it.uppercase() }
+    }
 }

@@ -43,7 +43,7 @@ class Decor(private val desk: Desk) {
     private val wm get() = desk.wm
     private fun dp(v: Int) = desk.dp(v)
     private val handler = Handler(Looper.getMainLooper())
-    val barH get() = dp(38)
+    val barH get() = dp(30)
 
     /** The title bar sits above the app's window: "frame" is the app rectangle plus that bar. */
     private fun frameOf(body: Rect) = Rect(body.left, body.top - barH, body.right, body.bottom)
@@ -91,7 +91,7 @@ class Decor(private val desk: Desk) {
         bars.clear()
         handles.forEach { remove(it.second) }
         handles.clear()
-        stage?.let { remove(it) }
+        stage?.let { s -> s.release(); remove(s) }
         stage = null
     }
 
@@ -160,6 +160,7 @@ class Decor(private val desk: Desk) {
                     overflow = desk.letterboxOf(t.id),
                 )
             },
+            drawWallpaper = desk.helper,
         )
     }
 
@@ -346,7 +347,7 @@ class Decor(private val desk: Desk) {
         ShellClient.snapshot(t.id) { shot ->
             if (shot == null || stage == null) { action(); return@snapshot }
             liftedId = t.id
-            s.showProxy(from, shot, label(t), icon(t), crop = false)
+            s.showProxy(from, shot, label(t), icon(t), crop = false, noTitle = tiled(t))
             action()
             pushScene()
             val to = toward ?: Rect(from).apply { inset(from.width() / 40, from.height() / 40) }
@@ -451,7 +452,7 @@ class Decor(private val desk: Desk) {
                         }
                     }
                     val wa = frameOf(desk.workArea)
-                    val top = (start.top + dy).coerceIn(0, wa.bottom - barH)
+                    val top = (start.top + dy).coerceIn(desk.deskArea.top, wa.bottom - barH)
                     val left = (start.left + dx).coerceIn(dp(160) - start.width(), wa.right - dp(160))
                     cur = Rect(left, top, left + start.width(), top + start.height())
                     val edge = dp(3)
@@ -588,12 +589,13 @@ class BarPainter(private val d: Float) {
     private val bg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFF1B1E24.toInt() }
     private val line = Paint().apply { color = C.stroke.toArgb() }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFF2F3F5.toInt(); textSize = 13.5f * d; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        color = 0xFFF2F3F5.toInt(); textSize = 12f * d; typeface = Typeface.MONOSPACE
     }
     private val glyph = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeWidth = 1.3f * d; strokeCap = Paint.Cap.ROUND }
     private val hoverBg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val tabBg = Paint(Paint.ANTI_ALIAS_FLAG)
     private val bmp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val textPaint = android.text.TextPaint()
     private val path = Path()
     private val btnW = 46f * d
 
@@ -649,7 +651,7 @@ class BarPainter(private val d: Float) {
             val cx = bx + btnW / 2
             if (hover == i) {
                 hoverBg.color = if (i == 2) 0xFFE5484D.toInt() else C.hover.toArgb()
-                c.drawRoundRect(bx + 3 * d, t + 9 * d, bx + btnW - 3 * d, t + h - 9 * d, 8 * d, 8 * d, hoverBg)
+                c.drawRect(bx + 2 * d, t + 4 * d, bx + btnW - 2 * d, t + h - 4 * d, hoverBg)
             }
             glyph.color = if (hover == 2 && i == 2) Color.WHITE else (if (active) C.text else C.dim).toArgb()
             when (i) {
@@ -677,7 +679,7 @@ class BarPainter(private val d: Float) {
             val tab = tabs[i]
             if (tab.active) {
                 tabBg.color = C.active.toArgb()
-                c.drawRoundRect(a + 2 * d, t + 6 * d, b - 2 * d, t + h - 6 * d, 6 * d, 6 * d, tabBg)
+                c.drawRect(a + 1 * d, t + 2 * d, b - 1 * d, t + h - 2 * d, tabBg)
             }
             var x = a + 9 * d
             val s = 16 * d
@@ -691,7 +693,8 @@ class BarPainter(private val d: Float) {
             text.color = (if (tab.active && active) C.text else C.dim).toArgb()
             val room = b - x - closeW - 8 * d
             if (room > 12 * d) {
-                val shown = TextUtils.ellipsize(tab.label, android.text.TextPaint(text), room, TextUtils.TruncateAt.END).toString()
+                textPaint.set(text)
+                val shown = TextUtils.ellipsize(tab.label, textPaint, room, TextUtils.TruncateAt.END).toString()
                 c.drawText(shown, x, cy - (text.descent() + text.ascent()) / 2, text)
             }
             val cx = b - closeW / 2 - 3 * d
@@ -715,7 +718,7 @@ class BarPainter(private val d: Float) {
  */
 class StageView(ctx: Context, private val painter: BarPainter, private val barH: Int, private val area: Rect) : View(ctx) {
     /** [plain] windows are not managed by us yet: keep the wallpaper off them but draw no chrome. */
-    class Win(
+    data class Win(
         val id: Int, val rect: Rect, val label: String, val icon: Bitmap?, val top: Boolean, val plain: Boolean = false,
         val hover: Int = -1, val maximized: Boolean = false, val noTitle: Boolean = false,
         val tabs: List<GroupTab> = emptyList(),
@@ -725,6 +728,7 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
 
     private val d = ctx.resources.displayMetrics.density
     private var wins: List<Win> = emptyList()
+    private var showWallpaper = true
 
     // The open animation: a window's chrome fades and grows in once, right after the helper placed it.
     private val opens = HashMap<Int, ValueAnimator>()
@@ -765,11 +769,27 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     fun reloadWallpaper() {
         ghostFill.color = (C.accent.toArgb() and 0x00FFFFFF) or 0x24000000
         ghostLine.color = C.accent.toArgb()
+        val prev = wallpaper
         wallpaper = Wallpaper.render(area.width(), area.height(), Prefs.wallpaper)
+        if (!prev.isRecycled && prev !== wallpaper) prev.recycle()
         invalidate()
     }
 
-    fun setScene(w: List<Win>) { wins = w; invalidate() }
+    fun release() {
+        anim?.cancel()
+        anim = null
+        opens.values.toList().forEach { it.cancel() }
+        opens.clear()
+        shot = null
+        if (!wallpaper.isRecycled) wallpaper.recycle()
+    }
+
+    fun setScene(w: List<Win>, drawWallpaper: Boolean = true) {
+        if (showWallpaper == drawWallpaper && wins == w) return
+        wins = w
+        showWallpaper = drawWallpaper
+        invalidate()
+    }
 
     /** Fade and grow [id]'s chrome in: the helper has just committed the window's bounds. */
     fun open(id: Int) {
@@ -856,12 +876,14 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
         body.color = C.surface.toArgb()
         border.color = C.stroke.toArgb()
         sizeText.color = C.text.toArgb()
-        // Wallpaper everywhere above the taskbar that no window covers.
-        c.save()
-        c.clipRect(area)
-        for (w in wins) c.clipOutRect(w.rect)
-        c.drawBitmap(wallpaper, area.left.toFloat(), area.top.toFloat(), null)
-        c.restore()
+        // Wallpaper everywhere outside open windows — skipped while helper is offline so apps are never hidden.
+        if (showWallpaper) {
+            c.save()
+            c.clipRect(area)
+            for (w in wins) c.clipOutRect(w.rect)
+            c.drawBitmap(wallpaper, area.left.toFloat(), area.top.toFloat(), null)
+            c.restore()
+        }
 
         // Chrome for each window, bottom-most first, never painting over a window stacked above it.
         for ((i, w) in wins.withIndex()) {
@@ -879,8 +901,10 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
                 painter.draw(c, f.left, f.top, f.width(), barH.toFloat(), w.label, w.icon, w.maximized, 0f, w.hover, active = w.top, tabs = w.tabs)
                 c.restore()
             }
-            f.inset(d / 2, d / 2)
-            // The focused window wears the accent border; the rest stay quiet.
+            val bw = if (w.top) 2f * d else d
+            border.strokeWidth = bw
+            f.inset(bw / 2, bw / 2)
+            // Hyprland/Omarchy: 2dp accent border on the focused window, subtle 1dp on inactive ones.
             border.color = (if (w.top) C.accent else C.stroke).toArgb()
             c.drawRect(f, border)
             if (k < 1f) c.restore()
@@ -913,8 +937,9 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
                 c.drawBitmap(it, null, RectF(p.centerX() - z / 2, p.centerY() - z / 2, p.centerX() + z / 2, p.centerY() + z / 2), bmp)
             }
             if (!noTitleP) painter.draw(c, p.left, p.top, p.width(), barH.toFloat(), label, icon, maximizedP, 0f, -1, tabs = tabsP)
+            border.strokeWidth = 2f * d
             f.set(p)
-            f.inset(d / 2, d / 2)
+            f.inset(d, d)
             border.color = C.accent.toArgb()
             c.drawRect(f, border)
             if (layered) c.restore()
@@ -928,8 +953,8 @@ class StageView(ctx: Context, private val painter: BarPainter, private val barH:
     private fun ghost(c: Canvas, r: Rect) {
         f.set(r)
         f.inset(d, d)
-        c.drawRoundRect(f, 10 * d, 10 * d, ghostFill)
-        c.drawRoundRect(f, 10 * d, 10 * d, ghostLine)
+        c.drawRect(f, ghostFill)
+        c.drawRect(f, ghostLine)
     }
 }
 

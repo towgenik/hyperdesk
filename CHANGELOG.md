@@ -105,8 +105,27 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   the platform clamps the window to its minimum instead, the window floats at that size and a one-time
   OSD offers a "Float" rule for the app; apps that cannot resize at all keep floating with the same
   hint, and "always"/"never float" rules are honoured.
+- Phone touchpad overhaul: continuous mouse-sensitivity and scroll-speed sliders, pointer acceleration,
+  natural and inertial two-finger scrolling, tap/two-finger/three-finger clicks, three-finger drag,
+  two-finger pinch-to-zoom, bezel edge swipes, haptic feedback, a landscape split keyboard alongside a
+  right-hand trackpad (with collapsible full-width trackpad mode and taller thumb mouse buttons), 100%
+  buttonless OLED Blackout with single-tap wake in the dim corner, and a Bayer 4×4 pixel-dither ripple
+  and trail under fingers.
+- Desktop navigation hotkeys: `Super+Backspace` for Back, `Super+H` for Home (desktop reveal), and
+  `Super+Ctrl+Tab` for Overview, plus grouped multi-chord shortcut display in `Super+K` and Settings.
+- Per-app DPI and max-width window rules (for mobile-layout apps on desktop), plus Light and Dark
+  adaptive launcher icons (`Auto` / `Light` / `Dark` in Settings → Look, syncing automatically with
+  Android OS dark mode on HyperOS).
+
+### Fixed
+- Fixed Material You `Dynamic` light and dark theme shade mapping, tiled window keyboard resizing bounds,
+  and moving windows across displays.
+- Reduced idle CPU and battery use across overlays, clocks, battery listeners, window refreshes, and the
+  shell helper.
 
 ### Changed
+- Touchpad, keyboard, and Settings now match Omarchy's flat sharp-cornered layout and monospace hierarchy,
+  with inline titled separators and no rounded cards.
 - Quick settings moved from `Super+A` to `Super+Ctrl+A` (Omarchy's audio-panel key): `Super+A/C/X/V` are
   now select all, copy, cut and paste in the focused app.
 - The desktop now wears Omarchy's themes: all 24 of them (Tokyo Night, Catppuccin, Catppuccin Latte, Gruvbox,
