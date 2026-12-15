@@ -203,11 +203,14 @@ class PairingService : Service() {
         handler.removeCallbacksAndMessages(null)
         stopForeground(STOP_FOREGROUND_DETACH)
 
+        val openGuide = !ok || !Prefs.onboarded
+        val guideReady = ok && !Prefs.onboarded
         val open = PendingIntent.getActivity(
             this,
             0,
             Intent(this, MainActivity::class.java)
-                .putExtra("guide", !ok)
+                .putExtra("guide", openGuide)
+                .putExtra("guide_ready", guideReady)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

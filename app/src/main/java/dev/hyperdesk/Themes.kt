@@ -37,7 +37,9 @@ data class Theme(
  */
 object Themes {
     const val DYNAMIC = "dynamic"
-    const val DEFAULT = "tokyo-night"
+    const val DEFAULT = DYNAMIC
+    /** Static palette used before a Context is available to resolve [DYNAMIC]. */
+    const val FALLBACK = "tokyo-night"
 
     val all: List<Theme> = listOf(
         Theme(
@@ -211,7 +213,7 @@ object Themes {
     )
 
     fun byId(id: String, ctx: Context): Theme =
-        if (id == DYNAMIC) dynamic(ctx) else all.firstOrNull { it.id == id } ?: all.first { it.id == DEFAULT }
+        if (id == DYNAMIC) dynamic(ctx) else all.firstOrNull { it.id == id } ?: dynamic(ctx)
 
     /**
      * Android's own palette: the Material You tonal palettes from the framework, in the system's

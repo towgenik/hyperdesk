@@ -13,7 +13,8 @@ class ThemesTest {
     }
 
     @Test fun theDefaultThemeExists() {
-        assertTrue(Themes.all.any { it.id == Themes.DEFAULT })
+        assertEquals(Themes.DYNAMIC, Themes.DEFAULT)
+        assertTrue(Themes.all.any { it.id == Themes.FALLBACK })
     }
 
     @Test fun palettesAreCompleteAndOpaqueWhereTheyShouldBe() {

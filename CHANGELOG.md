@@ -137,6 +137,11 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
   shell helper.
 
 ### Changed
+- First-time installs now default to the Material You `Dynamic` theme (`Themes.DYNAMIC`), following the
+  phone's light or dark system palette automatically.
+- Streamlined the first-run setup guide into two steps ("Set up" → "Start using") with an actionable
+  prerequisite checklist, one-tap Shizuku or popup-notification pairing, automatic advance into provisioning,
+  and an updated quick-start shortcut & usage summary on completion.
 - Touchpad, keyboard, and Settings now match Omarchy's flat sharp-cornered layout and monospace hierarchy,
   with inline titled separators and no rounded cards.
 - Quick settings moved from `Super+A` to `Super+Ctrl+A` (Omarchy's audio-panel key): `Super+A/C/X/V` are

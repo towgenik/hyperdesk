@@ -44,15 +44,18 @@ Other HyperOS versions and other Android phones may work but are untested.
 
 1. Download the latest `hyperdesk-X.Y.Z.apk` from [Releases](../../releases) on the phone and open it.
    Allow installs from your browser or file manager when Android asks.
-2. Open **HyperDesk** and follow the setup guide:
-   1. Unlock Developer options and switch on **Wireless debugging** (the guide has buttons for each page).
-   2. Tap **Start pairing**, open *Wireless debugging → Pair device with pairing code*, and type the six-digit
-      code into the HyperDesk notification.
-   3. HyperDesk finishes the rest by itself.
-3. Connect the monitor.
+2. Open **HyperDesk** and follow the 2-step setup guide:
+   1. Connect to Wi-Fi and unlock Developer options once (*About phone → tap OS version 7 times*), then tap
+      **Start pairing**, switch on **Wireless debugging**, tap *Pair device with pairing code*, and type the
+      six-digit code into the HyperDesk popup notification (or finish in one tap if Shizuku / Shizuku-Next
+      is running).
+   2. HyperDesk turns on desktop mode, starts its service and helper automatically, and shows the quick
+      start summary.
+3. Connect the monitor — the desktop appears automatically.
 
 To keep HyperDesk from being closed by HyperOS, lock it in the recent-apps screen and set its battery use to
-**No restrictions** (the last step of the guide has a button for this).
+**No restrictions** (the last step of the guide has a button for this). You can also add the **HyperDesk**
+Quick Settings tile to pause or resume its accessibility service when needed.
 
 ## What HyperDesk changes on your phone
 
@@ -80,25 +83,24 @@ also revoke it under *Wireless debugging → Paired devices*.
 
 | Keys | Action |
 | --- | --- |
-| Meta | Start menu |
+| Super+Space | App launcher |
+| Super+Alt+Space | Desktop menu (apps, layouts, themes, settings) |
+| Super+K | Show all shortcuts on the monitor |
 | Alt+Tab | Switch windows |
-| Meta+← / → | Snap left / right |
-| Meta+↑ / ↓ | Maximize or restore / minimize |
-| Meta+F or F11 | Full screen |
-| Meta+D | Show the desktop |
-| Meta+P | Send the window to the phone screen |
-| Meta+Shift+P | Bring a window back from the phone |
-| Meta+S | Scratchpad |
-| Meta+Alt+S | Send the window to the scratchpad |
-| Meta+A / C / X / V | Select all / copy / cut / paste in the app |
-| Meta+Ctrl+V | Clipboard history |
-| Meta+Ctrl+A | Quick settings |
-| Meta+1 … 9 | Taskbar apps |
-| Meta+Shift+S | Screenshot of the monitor |
-| Meta+Shift+Alt+S | Region screenshot |
-| Meta+Print | Pick a colour from the monitor |
-| Meta+Shift+N | Night light |
-| Alt+F4 | Close the window |
+| Super+← / → / ↑ / ↓ | Move focus (`Super+Shift+Arrows` swaps windows) |
+| Super+T / Super+L | Toggle floating / cycle tiling layout |
+| Super+F or F11 | Full screen |
+| Super+H | Home (show desktop) |
+| Super+1 … 9 | Switch workspaces (`Super+Tab` / `Super+Shift+Tab` cycles) |
+| Super+P / Super+Shift+P | Send window to phone / pull window from phone |
+| Super+S / Super+Alt+S | Scratchpad / send window to scratchpad |
+| Super+A / C / X / V | Select all / copy / cut / paste in the app |
+| Super+Ctrl+V | Clipboard history |
+| Super+Ctrl+A | Quick settings |
+| Super+Shift+S / Shift+Alt+S | Screenshot / region screenshot |
+| Super+Print | Pick a colour from the monitor |
+| Super+Shift+N | Night light |
+| Super+Q or Alt+F4 | Close the window |
 
 ## Troubleshooting
 

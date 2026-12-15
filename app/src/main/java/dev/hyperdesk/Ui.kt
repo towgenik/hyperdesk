@@ -130,7 +130,7 @@ import java.util.Locale
 
 object C {
     /** The active theme. Snapshot state, so Compose redraws when it changes. */
-    var theme by mutableStateOf(Themes.all.first { it.id == Themes.DEFAULT })
+    var theme by mutableStateOf(Themes.all.first { it.id == Themes.FALLBACK })
         private set
 
     val dark: Boolean get() = theme.dark
