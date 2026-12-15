@@ -92,6 +92,7 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+        aidl = true
     }
     lint { checkReleaseBuilds = false; abortOnError = false }
 }

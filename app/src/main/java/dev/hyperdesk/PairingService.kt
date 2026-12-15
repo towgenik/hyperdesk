@@ -1,137 +1,297 @@
 package dev.hyperdesk
 
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.RemoteInput
 import android.app.Service
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.os.SystemClock
-import dev.hyperdesk.shell.ShellClient
+import android.widget.Toast
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 
 /**
- * Lets the pairing code be typed straight into a notification, so the system's pairing dialog (which closes as
- * soon as you leave it) can stay open. Runs as a foreground service so the app is not frozen while the user is
- * in Settings, and keeps the notification's text in step with what is happening.
+ * Event-driven heads-up notification flow for Wireless debugging pairing (mirroring Shizuku-Next):
+ * searches for `_adb-tls-pairing._tcp`, pops up a silent heads-up notification with inline
+ * `RemoteInput` the instant the pairing dialog opens (no split screen needed), pairs, and finishes
+ * setup.
  */
 class PairingService : Service() {
     companion object {
-        private const val CHANNEL = "setup"
+        private const val CHANNEL = "adb_pairing"
         private const val ID = 41
-        const val KEY_CODE = "code"
-        const val ACTION_REPLY = "dev.hyperdesk.PAIR_REPLY"
+        private const val TIMEOUT_MS = 10 * 60_000L
 
-        @Volatile var running = false
+        const val KEY_CODE = "code"
+        const val ACTION_START = "dev.hyperdesk.PAIR_START"
+        const val ACTION_STOP = "dev.hyperdesk.PAIR_STOP"
+        const val ACTION_REPLY = "dev.hyperdesk.PAIR_REPLY"
+        const val EXTRA_HOST = "host"
+        const val EXTRA_PORT = "port"
+
+        var running by mutableStateOf(false)
             private set
 
+        fun notificationsEnabled(ctx: Context): Boolean {
+            val nm = ctx.getSystemService(NotificationManager::class.java) ?: return false
+            if (!nm.areNotificationsEnabled()) return false
+            val ch = nm.getNotificationChannel(CHANNEL)
+            return ch == null || ch.importance != NotificationManager.IMPORTANCE_NONE
+        }
+
         fun start(ctx: Context) {
-            ctx.startForegroundService(Intent(ctx, PairingService::class.java))
+            val intent = Intent(ctx, PairingService::class.java).setAction(ACTION_START)
+            try {
+                ctx.startForegroundService(intent)
+            } catch (e: Throwable) {
+                if (e is ForegroundServiceStartNotAllowedException) {
+                    runCatching { ctx.startService(intent) }
+                }
+            }
+        }
+
+        fun stop(ctx: Context) {
+            runCatching {
+                ctx.startService(Intent(ctx, PairingService::class.java).setAction(ACTION_STOP))
+            }
         }
     }
 
     private val handler = Handler(Looper.getMainLooper())
-    private var started = 0L
-    private var lastText = ""
-    private var finishedAt = 0L
+    private var watching = false
+    private val timeoutRunnable = Runnable {
+        Toast.makeText(this, "Pairing timed out.", Toast.LENGTH_SHORT).show()
+        stopSearch()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private val onFound: (String, Int) -> Unit = { host, port ->
+        handler.post {
+            if (running && !Adb.working) {
+                nm()?.notify(ID, buildInputNotification(host, port))
+            }
+        }
+    }
+
+    private fun nm(): NotificationManager? = getSystemService(NotificationManager::class.java)
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         running = true
-        started = SystemClock.uptimeMillis()
-        getSystemService(NotificationManager::class.java)
-            .createNotificationChannel(NotificationChannel(CHANNEL, "Setup", NotificationManager.IMPORTANCE_HIGH))
-        Adb.watchPairingPort(this)
-        startForeground(ID, build(text()), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
-        handler.post(tick)
+        nm()?.createNotificationChannel(
+            NotificationChannel(CHANNEL, "Wireless debugging pairing", NotificationManager.IMPORTANCE_HIGH).apply {
+                setSound(null, null)
+                setShowBadge(false)
+                setAllowBubbles(false)
+            },
+        )
     }
 
-    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            null, ACTION_START -> {
+                startSearch()
+                promoteForeground(buildSearchingNotification())
+                val port = Adb.pairingPort
+                if (port > 0) {
+                    nm()?.notify(ID, buildInputNotification(Adb.pairingHost, port))
+                }
+                rescheduleTimeout()
+                return START_NOT_STICKY
+            }
+            ACTION_REPLY -> {
+                val code = RemoteInput.getResultsFromIntent(intent)
+                    ?.getCharSequence(KEY_CODE)
+                    ?.toString()
+                    .orEmpty()
+                    .filter(Char::isDigit)
+                val host = intent.getStringExtra(EXTRA_HOST) ?: Adb.pairingHost
+                val port = intent.getIntExtra(EXTRA_PORT, 0).let { if (it > 0) it else Adb.pairingPort }
+                when {
+                    port <= 0 -> {
+                        startSearch()
+                        promoteForeground(buildSearchingNotification("Open “Pair device with pairing code” and keep it open."))
+                        rescheduleTimeout()
+                    }
+                    code.length != 6 -> {
+                        promoteForeground(buildInputNotification(host, port, "Enter all six digits from the pairing dialog."))
+                        rescheduleTimeout()
+                    }
+                    else -> {
+                        stopSearch()
+                        promoteForeground(buildWorkingNotification())
+                        handler.removeCallbacks(timeoutRunnable)
+                        Adb.pair(this, port, code, host) { ok, msg ->
+                            handler.post { finishPairing(ok, msg) }
+                        }
+                    }
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_STOP -> {
+                stopSearch()
+                handler.removeCallbacksAndMessages(null)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                return START_NOT_STICKY
+            }
+            else -> return START_NOT_STICKY
+        }
+    }
+
+    override fun onTimeout(startId: Int) {
+        Toast.makeText(this, "Pairing timed out.", Toast.LENGTH_SHORT).show()
+        stopSearch()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
 
     override fun onDestroy() {
         running = false
         handler.removeCallbacksAndMessages(null)
-        Adb.stopWatching(this)
+        stopSearch()
         super.onDestroy()
     }
 
-    private fun done() = ShellClient.connected && Sys.canWrite(this) && Sys.flagsOn(this)
-
-    private fun text(): String = when {
-        done() -> "Setup finished. HyperDesk is ready."
-        Adb.working && Adb.status.isNotEmpty() -> Adb.status
-        Adb.working -> "Finishing setup…"
-        Adb.status.startsWith("Pairing failed") || Adb.needsSecurityToggle -> Adb.status
-        Adb.steps.any { it.state == 3 } -> Adb.status
-        Adb.pairingPort > 0 -> "Pairing dialog found. Enter the six-digit code below."
-        else -> "Open Wireless debugging and tap “Pair device with pairing code”. Keep that dialog open."
+    private fun startSearch() {
+        if (watching) return
+        watching = true
+        Adb.onPairingFound.add(onFound)
+        Adb.watchPairingPort(this)
     }
 
-    private val tick = object : Runnable {
-        override fun run() {
-            val t = text()
-            if (t != lastText) {
-                lastText = t
-                getSystemService(NotificationManager::class.java).notify(ID, build(t))
+    private fun stopSearch() {
+        if (!watching) return
+        watching = false
+        Adb.onPairingFound.remove(onFound)
+        Adb.stopWatching(this)
+    }
+
+    private fun rescheduleTimeout() {
+        handler.removeCallbacks(timeoutRunnable)
+        handler.postDelayed(timeoutRunnable, TIMEOUT_MS)
+    }
+
+    private fun promoteForeground(notification: Notification) {
+        try {
+            if (Build.VERSION.SDK_INT >= 34) {
+                startForeground(ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            } else {
+                startForeground(ID, notification)
             }
-            val now = SystemClock.uptimeMillis()
-            if (done() && finishedAt == 0L) finishedAt = now
-            // Leave the result up briefly, and never linger for more than ten minutes.
-            if ((finishedAt != 0L && now - finishedAt > 6000) || now - started > 10 * 60_000) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return
+        } catch (e: Throwable) {
+            if (e is ForegroundServiceStartNotAllowedException) {
+                nm()?.notify(ID, notification)
             }
-            handler.postDelayed(this, 700)
         }
     }
 
-    private fun build(text: String): Notification {
+    private fun finishPairing(ok: Boolean, msg: String) {
+        stopSearch()
+        handler.removeCallbacksAndMessages(null)
+        stopForeground(STOP_FOREGROUND_DETACH)
+
         val open = PendingIntent.getActivity(
-            this, 0, Intent(this, MainActivity::class.java).putExtra("guide", true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            this,
+            0,
+            Intent(this, MainActivity::class.java)
+                .putExtra("guide", !ok)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
+
         val b = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher)
-            .setContentTitle("HyperDesk setup")
+            .setContentTitle(if (ok) "HyperDesk is ready" else "Pairing failed")
+            .setContentText(msg)
+            .setStyle(Notification.BigTextStyle().bigText(msg))
+            .setContentIntent(open)
+        if (ok) {
+            b.setAutoCancel(true)
+        } else {
+            val retry = PendingIntent.getForegroundService(
+                this,
+                3,
+                Intent(this, PairingService::class.java).setAction(ACTION_START),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            b.addAction(Notification.Action.Builder(null, "Try again", retry).build())
+            b.setAutoCancel(true)
+        }
+        nm()?.notify(ID, b.build())
+        stopSelf()
+    }
+
+    private fun stopAction(): Notification.Action {
+        val stop = PendingIntent.getService(
+            this,
+            2,
+            Intent(this, PairingService::class.java).setAction(ACTION_STOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+        return Notification.Action.Builder(null, "Stop", stop).build()
+    }
+
+    private fun buildSearchingNotification(
+        text: String = "Tap “Pair device with pairing code” in Wireless debugging.",
+    ): Notification = Notification.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_launcher)
+        .setContentTitle("Searching for pairing service")
+        .setContentText(text)
+        .setStyle(Notification.BigTextStyle().bigText(text))
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .addAction(stopAction())
+        .build()
+
+    // No setOnlyAlertOnce(true) here so it pops up as a silent heads-up banner over the system dialog.
+    private fun buildInputNotification(
+        host: String,
+        port: Int,
+        text: String = "Tap Enter pairing code and type the six digits.",
+    ): Notification {
+        val replyIntent = Intent(this, PairingService::class.java)
+            .setAction(ACTION_REPLY)
+            .putExtra(EXTRA_HOST, host)
+            .putExtra(EXTRA_PORT, port)
+        val reply = PendingIntent.getForegroundService(
+            this,
+            1,
+            replyIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
+        )
+        val input = RemoteInput.Builder(KEY_CODE).setLabel("Six-digit pairing code").build()
+        val replyAction = Notification.Action.Builder(null, "Enter pairing code", reply)
+            .addRemoteInput(input)
+            .build()
+        return Notification.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher)
+            .setContentTitle("Pairing service found")
             .setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text))
             .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setContentIntent(open)
-        if (!done() && !Adb.working) {
-            val reply = PendingIntent.getBroadcast(
-                this, 1, Intent(this, PairingReceiver::class.java).setAction(ACTION_REPLY),
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE,
-            )
-            val input = RemoteInput.Builder(KEY_CODE).setLabel("Six-digit pairing code").build()
-            b.addAction(
-                Notification.Action.Builder(null, "Enter pairing code", reply).addRemoteInput(input).build(),
-            )
-        }
-        return b.build()
+            .addAction(replyAction)
+            .addAction(stopAction())
+            .build()
     }
-}
 
-/** Receives the code typed into the setup notification. */
-class PairingReceiver : BroadcastReceiver() {
-    override fun onReceive(ctx: Context, intent: Intent) {
-        if (intent.action != PairingService.ACTION_REPLY) return
-        Prefs.init(ctx)
-        val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(PairingService.KEY_CODE)?.toString().orEmpty().filter(Char::isDigit)
-        val port = Adb.pairingPort
-        when {
-            code.length != 6 -> Adb.note("The pairing code has six digits. Try again.")
-            port <= 0 -> Adb.note("Open “Pair device with pairing code” first, then enter the code while that dialog is showing.")
-            else -> Adb.pair(ctx, port, code)
-        }
-    }
+    private fun buildWorkingNotification(): Notification = Notification.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_launcher)
+        .setContentTitle("Pairing & setting up HyperDesk…")
+        .setContentText("This takes a few seconds.")
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .build()
 }

@@ -8,6 +8,19 @@ Each `vX.Y.Z` tag publishes a GitHub Release whose notes are the matching sectio
 ## [Unreleased]
 
 ### Added
+- Effortless heads-up Wireless debugging pairing (`PairingService`): tapping Pair opens Wireless debugging
+  directly (requesting local-network discovery permission on Android 16/17) and pops up a silent heads-up
+  notification with inline code entry the instant the pairing dialog opens — no split screen needed.
+- Shizuku / Shizuku-Next fast-path: when Shizuku is running and authorized, HyperDesk can provision itself
+  and start the window helper directly over Binder without Wireless debugging pairing (with a one-tap
+  "Authorize" / "Finish setup via Shizuku" card in Settings and the setup guide, zero external SDK
+  dependencies).
+- Improved Wireless ADB reliability: caches the active port per boot count, probes live loopback ports
+  first (`WirelessPortFinder`), handles Android 17 redacted debug settings, and uses exponential backoff on
+  quiet retries.
+- "Hide Developer options" toggle in Settings → Behaviour (turns `development_settings_enabled` off while
+  keeping Wireless debugging working, re-applied on boot only when enabled) and a Quick Settings tile
+  (`DeskTileService`) to pause/resume HyperDesk's accessibility service before opening banking or game apps.
 - Window animations: a window that opens fades its frame in and grows it from its centre line instead of
   appearing all at once, and maximizing or restoring keeps the title bar on the moving window (with its
   tabs and maximize icon) instead of letting the chrome pop at the end; a tiled window now fills the

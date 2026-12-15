@@ -323,6 +323,21 @@ object Prefs {
         get() = sp.getInt("iconMode", ICON_AUTO).coerceIn(ICON_AUTO, ICON_DARK)
         set(v) = sp.edit().putInt("iconMode", v.coerceIn(ICON_AUTO, ICON_DARK)).apply()
 
+    /** Most recent ADB port that connected, paired with [lastAdbPortBoot] to avoid stale reuse across reboots. */
+    var lastAdbPort: Int
+        get() = sp.getInt("lastAdbPort", 0)
+        set(v) = sp.edit().putInt("lastAdbPort", v).apply()
+
+    /** Boot count corresponding to [lastAdbPort]. */
+    var lastAdbPortBoot: Int
+        get() = sp.getInt("lastAdbPortBoot", -1)
+        set(v) = sp.edit().putInt("lastAdbPortBoot", v).apply()
+
+    /** Keep Developer options switched off for sensitive apps while keeping ADB toggles usable. */
+    var hideDevOptions: Boolean
+        get() = sp.getBoolean("hideDevOptions", false)
+        set(v) = sp.edit().putBoolean("hideDevOptions", v).apply()
+
     fun bounds(pkg: String): Rect? = sp.getString("b3:$pkg", null)?.let(Rect::unflattenFromString)
 
     fun saveBounds(pkg: String, r: Rect) = sp.edit().putString("b3:$pkg", r.flattenToString()).apply()

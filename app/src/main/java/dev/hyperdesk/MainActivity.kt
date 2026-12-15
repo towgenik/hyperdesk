@@ -1,12 +1,15 @@
 package dev.hyperdesk
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.service.quicksettings.TileService
 import android.view.Display
 import android.view.KeyEvent
 import android.view.WindowInsetsController
@@ -98,6 +101,14 @@ object Sys {
         Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 1)
     }
 
+    fun disableService(ctx: Context) {
+        val cr = ctx.contentResolver
+        val others = (Settings.Secure.getString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: "")
+            .split(':').filter { it.isNotEmpty() && !it.startsWith("dev.hyperdesk/") }.joinToString(":")
+        Settings.Secure.putString(cr, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES, others)
+        if (others.isEmpty()) Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+    }
+
     /**
      * HyperOS kills the app when it is swiped away from recents (or by "clear all"), and Android then lists the
      * taskbar service as crashed without starting it again. If the service is switched on but not running,
@@ -116,7 +127,79 @@ object Sys {
         }, 700)
     }
 
-    fun devOptionsOn(ctx: Context) = Settings.Global.getInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
+    fun applyHideDevOptions(ctx: Context, enable: Boolean, syncBoot: Boolean = true): Boolean {
+        val cr = ctx.contentResolver
+        return try {
+            if (enable) {
+                Settings.Global.putInt(cr, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0)
+                Settings.Global.putInt(cr, "adb_wifi_enabled", 1)
+            } else {
+                Settings.Global.putInt(cr, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1)
+            }
+            if (syncBoot) BootReceiver.syncEnabled(ctx, enable)
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    fun openDevOptions(ctx: Context) {
+        if (Prefs.hideDevOptions && canWrite(ctx)) {
+            try { Settings.Global.putInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1) } catch (_: Throwable) {}
+        }
+        open(ctx, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+    }
+
+    fun openWirelessDebugging(ctx: Context) {
+        if (Prefs.hideDevOptions && canWrite(ctx)) {
+            try { Settings.Global.putInt(ctx.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 1) } catch (_: Throwable) {}
+        }
+        val brand = Build.BRAND.lowercase()
+        val highlighted = Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            .putExtra(":settings:fragment_args_key", "toggle_adb_wireless")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (brand in setOf("xiaomi", "redmi", "poco")) {
+            try {
+                ctx.startActivity(highlighted)
+                return
+            } catch (_: Exception) {
+            }
+            open(ctx, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            return
+        }
+        val qsTile = Intent(TileService.ACTION_QS_TILE_PREFERENCES)
+            .setPackage("com.android.settings")
+            .putExtra(
+                Intent.EXTRA_COMPONENT_NAME,
+                ComponentName("com.android.settings", "com.android.settings.development.qstile.DevelopmentTiles\$WirelessDebugging"),
+            )
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            ctx.startActivity(qsTile)
+        } catch (_: Exception) {
+            try {
+                ctx.startActivity(highlighted)
+            } catch (_: Exception) {
+                open(ctx, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            }
+        }
+    }
+
+    fun openNotificationSettings(ctx: Context) {
+        try {
+            ctx.startActivity(
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE, ctx.packageName)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    fun devOptionsState(ctx: Context) =
+        debugSwitchState(ctx, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED)
+
+    fun devOptionsOn(ctx: Context) = devOptionsState(ctx) != DebugSwitchState.OFF
 
     fun wifiConnected(ctx: Context): Boolean {
         val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java) ?: return false
@@ -134,19 +217,26 @@ object Sys {
 class MainActivity : ComponentActivity() {
     private var showGuide by mutableStateOf(false)
     private var showKeys by mutableStateOf(false)
-    private val askNotifications = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
-        // With or without the permission the service runs; without it the code is typed in the app instead.
+    private var showPair by mutableStateOf(false)
+    private val askPairingPermissions = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions(),
+    ) {
+        // Start the service and open Wireless debugging either way; if notifications are denied, the UI points to notification settings.
         PairingService.start(this)
-        Sys.open(this, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+        Sys.openWirelessDebugging(this)
     }
 
-    /** Start pairing: a notification takes the code while the system's pairing dialog stays open. */
+    /** Start pairing: pops up a heads-up notification where the 6-digit code is typed directly over the system pairing dialog. */
     private fun startPairing() {
-        if (checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) {
+        val needed = listOfNotNull(
+            Manifest.permission.POST_NOTIFICATIONS,
+            localNetworkPermission(),
+        ).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (needed.isEmpty()) {
             PairingService.start(this)
-            Sys.open(this, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)
+            Sys.openWirelessDebugging(this)
         } else {
-            askNotifications.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            askPairingPermissions.launch(needed.toTypedArray())
         }
     }
     private var onPhotoPicked: (() -> Unit)? = null
@@ -204,6 +294,11 @@ class MainActivity : ComponentActivity() {
         showGuide = !Prefs.onboarded || intent.getBooleanExtra("guide", false)
         setContent {
             DeskTheme {
+                val watchPairing = foreground && !ShellClient.connected && (!Prefs.paired || showGuide || showPair)
+                DisposableEffect(watchPairing) {
+                    if (watchPairing) Adb.watchPairingPort(this@MainActivity)
+                    onDispose { if (watchPairing) Adb.stopWatching(this@MainActivity) }
+                }
                 when {
                     showGuide -> SetupGuide()
                     showKeys -> KeymapScreen()
@@ -232,12 +327,17 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         foreground = true
-        Adb.watchPairingPort(this)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (Prefs.hideDevOptions && Sys.canWrite(this)) {
+            Sys.applyHideDevOptions(this, enable = true, syncBoot = false)
+        }
     }
 
     override fun onStop() {
         foreground = false
-        Adb.stopWatching(this)
         super.onStop()
     }
 
@@ -285,9 +385,9 @@ class MainActivity : ComponentActivity() {
         var rulePick by remember { mutableStateOf(false) }
         var ruleQuery by remember { mutableStateOf("") }
         var installed by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
-        var showPair by remember { mutableStateOf(false) }
         var code by remember { mutableStateOf("") }
         var port by remember { mutableStateOf("") }
+        var hideDevOptions by remember(configVersion) { mutableStateOf(Prefs.hideDevOptions) }
         val canWrite = Sys.canWrite(this)
 
         LaunchedEffect(foreground) {
@@ -301,9 +401,8 @@ class MainActivity : ComponentActivity() {
                 delay(2500)
             }
         }
-        // Android picks a new pairing port every time its pairing dialog opens; fill it in when we see it.
-        LaunchedEffect(Adb.pairingPort) { if (Adb.pairingPort > 0) { port = Adb.pairingPort.toString(); showPair = true } }
-        LaunchedEffect(Adb.status) { if (Adb.status.startsWith("Not paired")) showPair = true }
+        // Android picks a new pairing port every time its pairing dialog opens; pre-fill it for manual fallback.
+        LaunchedEffect(Adb.pairingPort) { if (Adb.pairingPort > 0) port = Adb.pairingPort.toString() }
         LaunchedEffect(rulePick) {
             if (!rulePick || installed.isNotEmpty()) return@LaunchedEffect
             installed = withContext(Dispatchers.IO) {
@@ -351,47 +450,86 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                    StatusRow("Window helper", if (helper) "Connected" else if (Adb.working) "Starting…" else "Not running", helper) {
+                    val helperLabel = when {
+                        helper && Adb.transport != AdbTransport.NONE -> "Connected · ${Adb.transport.label}"
+                        helper -> "Connected"
+                        Adb.working -> "Starting…"
+                        else -> "Not running"
+                    }
+                    StatusRow("Window helper", helperLabel, helper) {
                         if (!helper && !Adb.working) Pill("Start", accent = true) { Adb.start(this@MainActivity) }
+                    }
+                    if (ShizukuBridge.available) {
+                        val shizukuGranted = ShizukuBridge.granted
+                        StatusRow(
+                            "Shizuku",
+                            if (shizukuGranted) "Ready (uid ${ShizukuBridge.uid})" else "Permission needed",
+                            shizukuGranted,
+                        ) {
+                            if (!shizukuGranted) {
+                                Pill("Authorize", accent = true) {
+                                    ShizukuBridge.requestPermission { ok ->
+                                        if (ok && !ShellClient.connected) Adb.start(this@MainActivity)
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (!helper) {
                         Label(
                             "The helper moves, resizes and closes windows and keeps the mouse on the monitor. HyperDesk starts it through " +
-                                "the phone's own Wireless debugging, so no computer is needed. It needs Wi-Fi, and pairing once.",
+                                "Shizuku or the phone's own Wireless debugging, so no computer is needed.",
                             13.sp, C.dim, maxLines = 5,
                         )
                     }
                     if (Adb.status.isNotEmpty() && !helper) Label(Adb.status, 13.sp, C.accent, maxLines = 4)
-                    if (!helper && (showPair || Adb.pairingPort > 0)) {
+                    if (!helper) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Pill(
+                                if (PairingService.running) "Open Wireless debugging" else "Pair with Wireless debugging",
+                                accent = !Prefs.paired && !ShizukuBridge.ready,
+                            ) { startPairing() }
+                            if (PairingService.running) {
+                                Pill("Stop") { PairingService.stop(this@MainActivity) }
+                            }
+                        }
+                        if (PairingService.running) {
+                            Label("Searching for pairing dialog… Tap “Pair device with pairing code” and type the 6 digits in the popup notification.", 12.sp, C.dim, maxLines = 3)
+                        }
+                        if (!PairingService.notificationsEnabled(this@MainActivity)) {
+                            Label("Notifications are off — enable them so the pairing prompt can pop up over Wireless debugging.", 12.sp, C.accent, maxLines = 3)
+                            Pill("Enable notifications") { Sys.openNotificationSettings(this@MainActivity) }
+                        }
+                        HoverBox(Modifier.height(30.dp), onClick = { showPair = !showPair }) {
+                            Label(if (showPair) "Hide manual entry" else "Type code manually", 12.sp, C.dim, modifier = Modifier.padding(horizontal = 6.dp))
+                        }
+                    }
+                    if (!helper && showPair) {
                         Column(
                             Modifier.fillMaxWidth().background(C.code).border(1.dp, C.stroke).padding(12.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
-                            Label("Pair once", 14.sp, C.text, FontWeight.Medium)
+                            Label("Manual pairing", 14.sp, C.text, FontWeight.Medium)
                             Label(
-                                "1. Open Developer options → Wireless debugging → Pair device with pairing code, and leave that dialog open " +
-                                    "(use split screen, a floating window, or the other display).\n2. Type the six-digit code here. The port fills in by itself.",
-                                13.sp, C.dim, maxLines = 6,
+                                "1. Open Wireless debugging → Pair device with pairing code (keep the dialog visible).\n" +
+                                    "2. Type the six-digit code here. The port fills in by itself.",
+                                13.sp, C.dim, maxLines = 5,
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Field(code, "Pairing code", Modifier.weight(1f)) { code = it.filter(Char::isDigit).take(6) }
                                 Field(port, "Port", Modifier.width(110.dp)) { port = it.filter(Char::isDigit).take(5) }
                                 Pill("Pair", accent = code.length == 6 && port.isNotEmpty()) {
                                     val p = port.toIntOrNull()
-                                    if (code.length == 6 && p != null) Adb.pair(this@MainActivity, p, code)
+                                    if (code.length == 6 && p != null) Adb.pair(this@MainActivity, p, code, Adb.pairingHost)
                                 }
                             }
-                            Pill("Open Developer options") {
-                                try { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
-                            }
+                            Pill("Open Wireless debugging") { Sys.openWirelessDebugging(this@MainActivity) }
                         }
-                    } else if (!helper) {
-                        Pill("Pair with Wireless debugging") { showPair = true }
                     }
                     val incomplete = !canWrite || !flags || !(service && running) || !helper
-                    if (incomplete && Prefs.paired && !Adb.working) {
+                    if (incomplete && (Prefs.paired || ShizukuBridge.ready) && !Adb.working) {
                         Pill("Finish setup", accent = true) { Adb.provision(this@MainActivity) }
-                    } else if (!canWrite && !Prefs.paired) {
+                    } else if (!canWrite && !Prefs.paired && !ShizukuBridge.ready) {
                         Label("HyperDesk has not been set up yet. The setup guide does it in three steps, without a computer.", 13.sp, C.dim, maxLines = 3)
                         Pill("Open setup guide", accent = true) { showGuide = true }
                     }
@@ -678,6 +816,13 @@ class MainActivity : ComponentActivity() {
                     Toggle("Turn the phone screen off when docked", "The monitor stays on. Press the power button to bring the phone screen back.", panelOff) {
                         panelOff = it; Prefs.panelOff = it
                     }
+                    if (canWrite) {
+                        Toggle("Hide Developer options", "Turns Developer options off for banking and game apps while keeping Wireless debugging working.", hideDevOptions) { on ->
+                            hideDevOptions = on
+                            Prefs.hideDevOptions = on
+                            Sys.applyHideDevOptions(this@MainActivity, on)
+                        }
+                    }
                 }
 
                 Card("Configuration") {
@@ -963,9 +1108,9 @@ class MainActivity : ComponentActivity() {
         var service by remember { mutableStateOf(Sys.serviceOn(this) && DeskService.instance != null) }
         var helper by remember { mutableStateOf(ShellClient.connected) }
         var monitor by remember { mutableStateOf(Sys.monitor(this) != null) }
-        var devOptions by remember { mutableStateOf(Sys.devOptionsOn(this)) }
+        var devOptionsState by remember { mutableStateOf(Sys.devOptionsState(this)) }
         var wifi by remember { mutableStateOf(Sys.wifiConnected(this)) }
-        var wireless by remember { mutableStateOf(Adb.wirelessOn(this)) }
+        var wirelessState by remember { mutableStateOf(Adb.wirelessState(this)) }
         var paired by remember { mutableStateOf(Prefs.paired) }
         var code by remember { mutableStateOf("") }
         var port by remember { mutableStateOf("") }
@@ -978,9 +1123,9 @@ class MainActivity : ComponentActivity() {
                 service = Sys.serviceOn(this@MainActivity) && DeskService.instance != null
                 helper = ShellClient.connected
                 monitor = Sys.monitor(this@MainActivity) != null
-                devOptions = Sys.devOptionsOn(this@MainActivity)
+                devOptionsState = Sys.devOptionsState(this@MainActivity)
                 wifi = Sys.wifiConnected(this@MainActivity)
-                wireless = Adb.wirelessOn(this@MainActivity)
+                wirelessState = Adb.wirelessState(this@MainActivity)
                 paired = Prefs.paired
                 delay(700)
             }
@@ -989,7 +1134,12 @@ class MainActivity : ComponentActivity() {
 
         val all = canWrite && flags && service && helper
         val titles = listOf("Welcome", "Wireless debugging", "Pair", "Finish")
-        val done = listOf(true, (devOptions && wireless) || paired || all, paired || all, all)
+        val done = listOf(
+            true,
+            (devOptionsState == DebugSwitchState.ON && wirelessState == DebugSwitchState.ON) || paired || ShizukuBridge.ready || all,
+            paired || ShizukuBridge.ready || all,
+            all,
+        )
         fun finish() { Prefs.onboarded = true; showGuide = false }
         // Pairing succeeded (here or from the notification): move on to the last step by itself.
         LaunchedEffect(paired) { if (paired && step == 2) step = 3 }
@@ -1012,6 +1162,28 @@ class MainActivity : ComponentActivity() {
                 Spacer(Modifier.height(18.dp))
 
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (ShizukuBridge.available && !all && step < 3) {
+                        GuideCard {
+                            Label("Shizuku detected (uid ${ShizukuBridge.uid})", 14.sp, C.text, FontWeight.Medium, mono = true)
+                            Label("Skip Wireless debugging pairing and finish setup directly through Shizuku.", 13.sp, C.dim, maxLines = 3)
+                            Pill(
+                                if (ShizukuBridge.granted) "Finish setup via Shizuku" else "Authorize & finish setup",
+                                accent = true,
+                            ) {
+                                if (ShizukuBridge.granted) {
+                                    step = 3
+                                    Adb.provision(this@MainActivity)
+                                } else {
+                                    ShizukuBridge.requestPermission { ok ->
+                                        if (ok) {
+                                            step = 3
+                                            Adb.provision(this@MainActivity)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
                     when (step) {
                         0 -> {
                             GuideTitle("Welcome to HyperDesk", "Turns an external monitor into a tiling desktop inspired by Omarchy: workspaces, top bar, launcher and keyboard shortcuts.")
@@ -1025,30 +1197,45 @@ class MainActivity : ComponentActivity() {
                         1 -> {
                             GuideTitle("Switch on Wireless debugging", "HyperDesk sets itself up through the phone's own debugging connection. Nothing leaves the phone.")
                             GuideCard {
-                                GuideStatus(devOptions, "Developer options are unlocked", "Developer options are locked")
-                                if (!devOptions) {
-                                    Label("Open About phone and tap “OS version” seven times.", 13.sp, C.dim, maxLines = 3)
-                                    Pill("Open About phone", accent = true) { Sys.open(this@MainActivity, Settings.ACTION_DEVICE_INFO_SETTINGS) }
+                                GuideStatus(
+                                    devOptionsState == DebugSwitchState.ON,
+                                    "Developer options are unlocked",
+                                    if (devOptionsState == DebugSwitchState.UNKNOWN) "Developer options (hidden on Android 17)" else "Developer options are locked",
+                                )
+                                if (devOptionsState != DebugSwitchState.ON) {
+                                    Label("If not unlocked yet, open About phone and tap “OS version” seven times.", 13.sp, C.dim, maxLines = 3)
+                                    Pill("Open About phone", accent = devOptionsState == DebugSwitchState.OFF) { Sys.open(this@MainActivity, Settings.ACTION_DEVICE_INFO_SETTINGS) }
                                 }
                                 GuideStatus(wifi, "Wi-Fi is connected", "Wi-Fi is not connected")
                                 if (!wifi) Pill("Open Wi-Fi settings") { Sys.open(this@MainActivity, Settings.ACTION_WIFI_SETTINGS) }
-                                GuideStatus(wireless, "Wireless debugging is on", "Wireless debugging is off")
-                                if (!wireless && devOptions) {
+                                GuideStatus(
+                                    wirelessState == DebugSwitchState.ON,
+                                    "Wireless debugging is on",
+                                    if (wirelessState == DebugSwitchState.UNKNOWN) "Wireless debugging (hidden on Android 17)" else "Wireless debugging is off",
+                                )
+                                if (wirelessState != DebugSwitchState.ON && devOptionsState != DebugSwitchState.OFF) {
                                     Label("In Developer options, turn on “Wireless debugging” and allow it for this network.", 13.sp, C.dim, maxLines = 3)
-                                    Pill("Open Developer options", accent = true) { Sys.open(this@MainActivity, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
+                                    Pill("Open Wireless debugging", accent = true) { Sys.openWirelessDebugging(this@MainActivity) }
                                 }
                             }
                             if (paired) Label("Already paired, so HyperDesk can switch Wireless debugging on by itself from now on.", 13.sp, C.dim, maxLines = 3)
                         }
                         2 -> {
-                            GuideTitle("Pair HyperDesk with this phone", "One six-digit code, typed once. You will not need to do this again.")
-                            GuideStatus(paired, "Paired", if (Adb.working) "Pairing…" else "Not paired yet")
+                            GuideTitle("Pair HyperDesk with this phone", "One six-digit code, typed once into the popup notification.")
+                            GuideStatus(paired, "Paired", if (Adb.working) "Pairing…" else if (PairingService.running) "Searching for pairing dialog…" else "Not paired yet")
                             if (!paired) {
                                 GuideCard {
-                                    Bullet("Tap the button below. Developer options opens and a HyperDesk notification appears.")
-                                    Bullet("Open Wireless debugging → “Pair device with pairing code”.")
-                                    Bullet("Pull down the notifications and type the code into the HyperDesk one. Leave the pairing dialog open while you do.")
-                                    Pill("Start pairing", accent = true) { startPairing() }
+                                    Bullet("Tap Start pairing — Wireless debugging opens.")
+                                    Bullet("Tap “Pair device with pairing code”. A HyperDesk notification pops up right away.")
+                                    Bullet("Tap “Enter pairing code” in the popup and type the six digits.")
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        Pill(if (PairingService.running) "Open Wireless debugging" else "Start pairing", accent = true) { startPairing() }
+                                        if (PairingService.running) Pill("Stop") { PairingService.stop(this@MainActivity) }
+                                    }
+                                    if (!PairingService.notificationsEnabled(this@MainActivity)) {
+                                        Label("Notifications are off — enable them so the pairing prompt can pop up.", 12.sp, C.accent, maxLines = 3)
+                                        Pill("Enable notifications") { Sys.openNotificationSettings(this@MainActivity) }
+                                    }
                                 }
                                 if (Adb.status.isNotEmpty()) Label(Adb.status, 13.sp, C.accent, maxLines = 4)
                                 HoverBox(Modifier.height(34.dp), onClick = { manual = !manual }) {
@@ -1061,7 +1248,7 @@ class MainActivity : ComponentActivity() {
                                         Field(port, "Port", Modifier.width(110.dp)) { port = it.filter(Char::isDigit).take(5) }
                                         Pill("Pair", accent = code.length == 6 && port.isNotEmpty()) {
                                             val p = port.toIntOrNull()
-                                            if (code.length == 6 && p != null) Adb.pair(this@MainActivity, p, code)
+                                            if (code.length == 6 && p != null) Adb.pair(this@MainActivity, p, code, Adb.pairingHost)
                                         }
                                     }
                                 }
@@ -1076,7 +1263,7 @@ class MainActivity : ComponentActivity() {
                         }
                         else -> {
                             // Run the automatic part once on arriving here, if there is anything left to do.
-                            LaunchedEffect(Unit) { if (!all && paired && !Adb.working) Adb.provision(this@MainActivity) }
+                            LaunchedEffect(Unit) { if (!all && (paired || ShizukuBridge.ready) && !Adb.working) Adb.provision(this@MainActivity) }
                             GuideTitle(
                                 if (all) "You're set" else if (Adb.working) "Finishing up" else "Almost there",
                                 if (all) "Connect a monitor and the desktop appears on it."
@@ -1100,10 +1287,10 @@ class MainActivity : ComponentActivity() {
                                 if (Adb.needsSecurityToggle) GuideCard {
                                     Label("One more switch on Xiaomi phones", 14.sp, C.text, FontWeight.Medium)
                                     Bullet("In Developer options, turn on “USB debugging (Security settings)”. The phone asks you to sign in to a Mi account and confirm three warnings.")
-                                    Pill("Open Developer options") { Sys.open(this@MainActivity, Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS) }
+                                    Pill("Open Developer options") { Sys.openDevOptions(this@MainActivity) }
                                 }
-                                Pill(if (paired) "Try again" else "Go back and pair", accent = true) {
-                                    if (paired) Adb.provision(this@MainActivity) else step = 2
+                                Pill(if (paired || ShizukuBridge.ready) "Try again" else "Go back and pair", accent = true) {
+                                    if (paired || ShizukuBridge.ready) Adb.provision(this@MainActivity) else step = 2
                                 }
                             }
                             if (all) {

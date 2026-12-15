@@ -27,7 +27,17 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         }
     }
 
-    private val onHelper: () -> Unit = { bridge?.onHelperConnected(); desk?.onHelperConnected() }
+    private val onHelper: () -> Unit = {
+        if (Adb.transport == AdbTransport.NONE) Adb.markExternalHelper()
+        bridge?.onHelperConnected()
+        desk?.onHelperConnected()
+    }
+    private val onShizukuReady: () -> Unit = {
+        if ((desk != null || bridge != null) && !ShellClient.connected) {
+            Adb.resetBackoff()
+            Adb.start(this@DeskService, quiet = true)
+        }
+    }
     private val burstRunnables = longArrayOf(35, 90, 180).map { Runnable { desk?.refresh() } }
     private val refresh = Runnable { desk?.refresh() }
     private val tick = object : Runnable {
@@ -56,6 +66,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
             addDataScheme("package")
         })
         ShellClient.onConnected.add(onHelper)
+        ShizukuBridge.onReady.add(onShizukuReady)
         syncDisplays()
     }
 
@@ -70,6 +81,7 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
     override fun onDestroy() {
         instance = null
         ShellClient.onConnected.remove(onHelper)
+        ShizukuBridge.onReady.remove(onShizukuReady)
         handler.removeCallbacksAndMessages(null)
         try { dm.unregisterDisplayListener(this) } catch (_: Exception) {}
         try { unregisterReceiver(packages) } catch (_: Exception) {}
@@ -111,7 +123,10 @@ class DeskService : AccessibilityService(), DisplayManager.DisplayListener {
         }
         current?.stop()
         desk = null
-        if (target != null) startDesk(target, monitor)
+        if (target != null) {
+            Adb.resetBackoff()
+            startDesk(target, monitor)
+        }
     }
 
     /**
